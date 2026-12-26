@@ -4,7 +4,7 @@
 
 **Before this module:** the practice cluster from `./lab.sh practice up`, as [the practice cluster in depth](../practice-cluster.md) explains. This module starts from the basics of NetworkPolicy and TLS.
 
-A fresh kubeadm cluster lets every pod reach every other pod, serves profiling data about its own internals, and runs whatever binaries somebody copies onto the nodes. This module closes those doors before the first workload arrives, so that a later mistake in one application stays inside that application. It has 10 tasks here and 3 Cilium tasks in module 4.7, and takes about 2 hours, theory included.
+A new kubeadm cluster lets every pod reach every other pod. It also exposes profiling data about its processes and runs binaries placed on its nodes. This module closes those openings before workloads arrive, so a problem in one application is less likely to spread. It has 10 tasks here and 3 Cilium tasks in module 4.7. Allow about 2 hours, including the explanations.
 
 ## The module in one table
 
@@ -21,31 +21,31 @@ The module covers five topics, and each task answers one concrete question about
 | Does the Ingress serve real TLS? | Ingress with a `tls` section | 4 |
 | Are the binaries on the node the ones Kubernetes released? | `sha512sum` | 5 |
 
-Each section below follows the same path: the problem a default leaves open, then how the control works inside, then what it stops and where the exam tends to trip people.
+Each section starts with a problem a default leaves open, explains how a control works, then shows what it stops and what to watch for in the exam.
 
 ## Concept: a flat network and the allow list that closes it
 
-Start a pod in any namespace and it reaches the IP address of any other pod in the cluster, on any port, across namespaces and across nodes. Kubernetes connects pods this way on purpose, because an application then never needs to know which node its peer runs on, and networking stays simple for every team.
+By default, a pod can reach any other pod in the cluster, on any port and across namespaces and nodes. Kubernetes allows this so that applications do not need to know which node another pod uses. It makes networking simple, but it also means there is no barrier between teams.
 
-The price of that simplicity is a flat network. Picture an office building where every badge opens every door, so one stolen badge reaches the server room, the finance office and the CEO's desk. In a cluster, one compromised pod reaches the database, the API server, the node's own services and every other team's workloads. Security people call that next step **lateral movement**, which means an attacker who got into one place moves sideways to the next one.
+This is a **flat network**: every pod can reach every other pod. Imagine an office where every badge opens every door. A stolen badge could open the server room, finance office and CEO's office. In a cluster, one compromised pod could reach the database, API server, node services and other teams' workloads. When an attacker moves from one system to another, this is called **lateral movement**.
 
-A **NetworkPolicy** closes the flat network with an allow list for pod traffic. It selects pods by label and lists which peers may reach them, called ingress, and which peers they may reach, called egress. Three rules decide what a NetworkPolicy does, and almost every exam answer depends on them:
+A **NetworkPolicy** narrows this access with an allow list. It selects pods by label, then lists which other pods may connect to them (**ingress**) and which destinations they may connect to (**egress**). Three rules explain how these policies work:
 
 1. A pod that no policy selects accepts everything. Kubernetes isolates a pod only once a policy selects it.
 2. Once a policy selects a pod for a direction (`Ingress` or `Egress`), that direction allows only what some policy lists.
 3. Policies only add. Two policies that select the same pod allow the union of their lists, and no policy ever subtracts.
 
-Those rules lead to a pattern with two layers. A **default-deny** policy selects every pod with `podSelector: {}` and lists nothing, so every direction it names becomes closed. Small policies then open single paths, much like a building where every door starts locked and each policy hands out one key.
+Together, these rules suggest a two-part approach. A **default-deny** policy selects every pod with `podSelector: {}` and allows no traffic in the directions it names. Smaller policies then allow only the paths each application needs. It is like locking every door first, then giving out only the keys people need.
 
-Egress needs one extra path that people forget, which is DNS. A pod behind default-deny egress fails to resolve the name `api` long before it ever tries to connect to it, so the error looks like a name problem rather than a policy problem. That is why every egress allow list includes UDP and TCP port 53 to CoreDNS in `kube-system`.
+Egress rules need one extra allowance that is easy to miss: DNS. If a default-deny policy blocks DNS, a pod cannot resolve a name such as `api`, so it fails before trying to connect. The error looks like a name-resolution problem. For this reason, egress policies usually allow UDP and TCP port 53 to CoreDNS in `kube-system`.
 
-**What this stops.** A default-deny policy turns one compromised pod into a dead end. The attacker holds a shell, but the database, the other namespaces and the cloud metadata service stay out of reach until somebody writes a policy that opens them.
+**What this stops.** Default deny limits how far a compromised pod can reach. The attacker may have a shell, but cannot reach the database, other namespaces or the cloud metadata service unless a policy allows that traffic.
 
 ### How a policy becomes a packet filter
 
 ![A NetworkPolicy goes from kubectl to the API server, a CNI agent watches it and writes packet filter rules on every node, and each packet passes Service DNAT before the filter allows or drops it](../../docs/diagrams/chapters/cks-netpol-enforce.svg)
 
-The API server never looks at a single packet, because pod traffic goes straight from one pod to another through the node's kernel. It stores the NetworkPolicy object and nothing more, so the actual filtering happens on every node, in six steps:
+The API server does not inspect each packet. Pod traffic passes between pods through the node's kernel. The API server stores the NetworkPolicy, while each node applies its rules:
 
 1. You apply the policy with `kubectl`.
 2. The API server stores it in etcd, and the **CNI plugin**'s agent on each node watches for it. The CNI plugin is the network component that gives each pod its address and connects it to the network.
@@ -54,17 +54,17 @@ The API server never looks at a single packet, because pod traffic goes straight
 5. kube-proxy's DNAT rule rewrites the Service address into a real pod address. DNAT (destination network address translation) means the kernel swaps the packet's destination on the way.
 6. The packet filter compares the packet with its rules and allows or drops it.
 
-The two CNI plugins in these modules build step 3 in different ways. **Calico** runs an agent called Felix on every node, and Felix writes iptables rules, or eBPF programs when Calico runs its eBPF data plane. **Cilium** compiles eBPF programs and attaches them to each pod's network interface. It also gives every set of pod labels a number called a security identity, so its programs compare short identities instead of long lists of IP addresses. The course's [module 3.21](../3-istio/21-ebpf-and-cilium.md#concept-what-ebpf-is) explains eBPF itself.
+The CNI plugin implements the filtering on each node. **Calico** runs an agent called Felix on every node. Felix writes iptables rules, or eBPF programs when Calico uses its eBPF data plane. **Cilium** compiles eBPF programs and attaches them to pod network interfaces. Cilium also assigns a number, called a security identity, to each set of pod labels. Its programs can compare these identities instead of long lists of IP addresses. [Module 3.21](../3-istio/21-ebpf-and-cilium.md#concept-what-ebpf-is) explains eBPF.
 
-A NetworkPolicy works only when the CNI plugin implements it. flannel on its own, for example, accepts the object and enforces nothing, and the API server stores the policy either way. So `kubectl get netpol` looks perfect while every packet still flows, which is why you always test a policy with real traffic.
+NetworkPolicy works only if the CNI plugin enforces it. flannel by itself accepts the policy object but does not filter traffic. The API server stores it either way, so `kubectl get netpol` can look correct while all packets still pass. Always test policies with real traffic.
 
-**Exam traps.** Step 5 comes before step 6, and that order breaks a common policy. Calico checks a packet only after kube-proxy has translated the Service address into a pod or node address, so an `ipBlock` for the `kubernetes` Service, `10.96.0.1/32` port 443, never matches anything. The packet Calico sees goes to the API server's real address on port 6443. The test run measured it: with `10.96.0.1/32` the connection timed out, and with the control plane's address and port 6443 it worked. `k get endpointslice -l kubernetes.io/service-name=kubernetes` prints that real address, and task 6 needs it.
+**Exam traps.** Step 5 explains a common mistake. kube-proxy changes a Service address into a pod or node address before Calico checks the packet. So an `ipBlock` for the `kubernetes` Service at `10.96.0.1/32` port 443 does not match the packet Calico sees. That packet goes to the API server's real address on port 6443. In the test, the `10.96.0.1/32` rule timed out, while the control-plane address and port 6443 worked. Run `k get endpointslice -l kubernetes.io/service-name=kubernetes` to find that address; task 6 uses it.
 
 ### Four NetworkPolicy details the exam likes
 
-The three rules above cover most tasks, but four details decide the harder ones, and each of them has cost candidates points.
+The three rules above cover most tasks. Four more details help with harder questions and can cost points if missed.
 
-The first detail is **one rule or two**. A `from` or `to` list holds peers, and each list item is one peer. Inside one item, a `namespaceSelector` and a `podSelector` must both match, while in two separate items either one is enough. The whole difference is a single dash:
+The first detail is how selectors are grouped. A `from` or `to` list contains peers, one per list item. If `namespaceSelector` and `podSelector` are in the same item, both must match. If they are separate items, either may match. One dash changes the meaning:
 
 ```yaml
   - from:
@@ -75,19 +75,19 @@ The first detail is **one rule or two**. A `from` or `to` list holds peers, and 
     - podSelector: {matchLabels: {app: api}}          #   or app=api pods in this namespace
 ```
 
-A `podSelector` without a `namespaceSelector` matches pods in the policy's own namespace only. Task 7 fixes a policy that has the dash in the wrong place, which is the most common way this detail shows up.
+A `podSelector` without a `namespaceSelector` matches pods in the policy's namespace only. Task 7 fixes a policy with the dash in the wrong place, a common source of mistakes.
 
-The second detail is **deny-all egress**. A policy with `policyTypes: [Egress]` and no `egress` list blocks every outgoing packet of the pods it selects, DNS included, so those pods fail with name errors instead of connection errors and the cause stays hidden.
+The second detail is **deny-all egress**. A policy with `policyTypes: [Egress]` and no `egress` rules blocks all outgoing traffic, including DNS. The pod then reports name errors instead of connection errors, which can hide the policy problem.
 
-The third detail is the **Service address**, which the previous section explained. Name the address the packet filter sees, which is the pod or node address, not the Service address the client dials.
+The third detail is the **Service address**. Write rules for the address the packet filter sees: the pod or node address, not the Service address used by the client.
 
-The fourth detail is **port ranges**. `port: 7000` together with `endPort: 7100` opens every port from 7000 to 7100 in one entry. The range works only with a numeric `port` and never with a named port, and task 8 uses it.
+The fourth detail is **port ranges**. `port: 7000` with `endPort: 7100` allows ports 7000 through 7100 in one rule. Ranges need a numeric port; they do not work with a named port. Task 8 uses this form.
 
 ## Concept: layer 3 and 4, and layer 7
 
-Network people number the layers of a connection, and three of them matter here. Layer 3 is the IP address, layer 4 is the protocol and port such as TCP 80, and layer 7 is the application's own language, such as an HTTP method and path. A plain NetworkPolicy works at layers 3 and 4, so it says "pod A may reach pod B on TCP 80" and never reads what flows over that port.
+Network protocols are often described in layers. Three matter here: layer 3 is the IP address, layer 4 is the protocol and port (such as TCP 80), and layer 7 is the application request (such as an HTTP method and path). A standard NetworkPolicy works at layers 3 and 4. It can allow pod A to reach pod B on TCP port 80, but it cannot inspect the request sent over that connection.
 
-That leaves a gap for any service with public and private endpoints on the same port. A frontend that needs `GET /public` on an API also gets `DELETE /admin`, because both requests travel over the same TCP connection. Closing that gap needs a component that reads HTTP and judges each request.
+This leaves a gap when a service has public and private endpoints on one port. A frontend that needs `GET /public` may also reach `DELETE /admin`, because both use the same TCP port. To allow one and block the other, a component must read and check each HTTP request.
 
 **Cilium** fills the gap with its own resource, the **CiliumNetworkPolicy** (short name `cnp`), and it enforces ordinary NetworkPolicies as well. The exam allows the Cilium docs, and its tasks expect three features that the Kubernetes NetworkPolicy lacks:
 
@@ -99,33 +99,33 @@ That leaves a gap for any service with public and private endpoints on the same 
 
 A CiliumNetworkPolicy selects pods with `endpointSelector` instead of `podSelector`. Peers sit in `fromEndpoints` and `toEndpoints`, and a peer in another namespace carries the label `k8s:io.kubernetes.pod.namespace`. Once a policy selects a pod for a direction, that direction becomes an allow list, which is the same rule a NetworkPolicy follows.
 
-The layer 7 rule needs an extra hop, because eBPF programs in the kernel handle layers 3 and 4 quickly but parsing HTTP is a job for a proxy. So Cilium sends the selected traffic through an Envoy proxy on the node, and Envoy reads each HTTP request and answers `403 Forbidden` itself when no rule matches. A connection refused at layer 4 times out instead, because the kernel simply drops the packets. That difference tells you which layer refused the request.
+Layer 7 filtering needs an extra step. eBPF handles layers 3 and 4 in the kernel, while a proxy is needed to read HTTP. Cilium sends selected traffic through Envoy on the node. Envoy checks each request and returns `403 Forbidden` when no rule matches. At layer 4, the kernel drops blocked packets, so the connection times out instead. The different results show which layer blocked the request.
 
 The practice cluster runs Calico, so the Cilium tasks run on the third practice machine, the [Lima VM](../../README.md#the-vm-for-the-kernel-tasks) `cks-lima`. It holds a one-node kubeadm cluster with Cilium 1.20.4, and `./platform-engineering/practice/cluster/lima.sh shell` opens a root shell there.
 
-**What this stops.** An HTTP rule stops a compromised frontend from calling admin endpoints on a service it legitimately talks to. An `egressDeny` to `world` stops a pod from sending stolen data to the internet, whatever allow rules other teams add later.
+**What this stops.** An HTTP rule can stop a compromised frontend from calling admin endpoints on a service it needs to use. An `egressDeny` to `world` can stop a pod from sending stolen data to the internet, even if another team adds an allow rule later.
 
-**Exam traps.** In the test run, a refused HTTP request printed `wget: server returned error: HTTP/1.1 403 Forbidden`, which is an answer from Envoy rather than from nginx. A pod with no layer 4 permission saw `wget: download timed out` instead. A deny rule wins over every allow, which is the opposite of a plain NetworkPolicy, where nothing subtracts.
+**Exam traps.** In the test run, a refused HTTP request printed `wget: server returned error: HTTP/1.1 403 Forbidden`. Envoy returned that response; nginx did not see the request. A pod without layer 4 permission instead saw `wget: download timed out`, because the kernel dropped its packets. Cilium deny rules override allows. Standard NetworkPolicies only add permissions and cannot subtract them.
 
 ## Concept: the metadata endpoint
 
-Cloud virtual machines answer HTTP on `169.254.169.254`, an address called the **metadata service**. It hands out facts about the machine, such as its name and network, and often temporary cloud credentials for the machine's role. The address is link-local, which means it exists only on the machine's own network segment, and every process on the machine reaches it without a password.
+Cloud virtual machines often provide an HTTP service at `169.254.169.254`, called the **metadata service**. It returns information about the machine, such as its name and network, and may provide temporary cloud credentials. The address is **link-local**, meaning it is available only on the machine's own network segment. Processes on the machine can reach it without a password.
 
-Every pod on the node reaches it too, because pod traffic leaves through the node. That makes the address a favourite target for server-side request forgery, or SSRF, where an attacker tricks a web application into fetching a URL of the attacker's choice. When the application fetches `http://169.254.169.254/...`, it hands the node's cloud credentials to the attacker, who then leaves the cluster with them and acts on the cloud account directly.
+Pods on the node can reach this address too, because their traffic passes through the node. This makes the metadata service a target for **server-side request forgery (SSRF)**. In an SSRF attack, someone tricks an application into fetching a URL they choose. If it fetches `http://169.254.169.254/...`, it may return the node's cloud credentials. An attacker could then use those credentials outside the cluster.
 
-An egress NetworkPolicy closes that path for pods. It allows `0.0.0.0/0` with an `except` list that names `169.254.169.254/32`, so all other traffic still flows and only the metadata address disappears. Clouds add their own fences as well. AWS's IMDSv2, for example, demands a session token from a PUT request first, and a hop limit sets how many network hops the answer with that token travels. AWS itself warns that a hop limit of 1 causes problems for containers, which is exactly the effect you want when pods have no business there.
+An egress NetworkPolicy can block this path from pods. It allows `0.0.0.0/0` except `169.254.169.254/32`, so other traffic still works while the metadata address is denied. Cloud providers add their own protections. AWS IMDSv2, for example, requires a session token requested with a PUT. A hop limit controls how many network hops the token response may travel. AWS warns that a hop limit of 1 causes problems for containers, which can be useful when pods should not reach metadata.
 
-Your Mac has no metadata service, so in this lab you build the policy and prove that all other traffic still flows.
+Your Mac has no metadata service. In this lab, you apply the policy and test that other traffic still works.
 
 **What this stops.** A pod with an SSRF bug or a stolen shell no longer turns into the node's cloud identity. That is often the difference between one compromised pod and a compromised cloud account.
 
 ## Concept: a checklist for the control plane
 
-A fresh kubeadm cluster works, but a working cluster and a hardened one differ in dozens of small settings. Somebody has to decide which of the API server's hundred flags matter for security, and doing that from scratch on every cluster wastes time and misses things.
+A new kubeadm cluster works, but hardening it means checking many settings. Someone must decide which of the API server's flags matter for security. Repeating that work from scratch on each cluster takes time and can miss important settings.
 
-The **CIS Kubernetes Benchmark** makes that decision once for everybody. It is a checklist from the Center for Internet Security, a non-profit that writes hardening guides for operating systems and platforms, and it lists about 130 settings for the API server, etcd, the scheduler, the controller manager and the kubelet. Each item names a setting, the reason it matters, how to check it and how to fix it. Items marked automated have a check that a program runs, while items marked manual need a human to judge, such as "minimize access to Secrets".
+The **CIS Kubernetes Benchmark** provides a shared checklist. The Center for Internet Security, a non-profit that publishes hardening guides, lists about 130 settings for the API server, etcd, scheduler, controller manager and kubelet. Each item explains the setting, why it matters, how to check it and how to fix it. Automated items can be checked by a program. Manual items need a person to judge, such as whether access to Secrets is limited.
 
-**kube-bench** is a tool from Aqua Security that runs those checks on a node, in five steps:
+**kube-bench**, a tool from Aqua Security, runs the checks on a node:
 
 1. It detects the Kubernetes version and picks the matching benchmark version.
 2. It loads the checks for the target you name: `master` for the control plane components, `node` for the kubelet, `etcd`, and `policies`.
@@ -133,24 +133,24 @@ The **CIS Kubernetes Benchmark** makes that decision once for everybody. It is a
 4. It compares the output with the expected value, for example "the flag `--profiling` is set to `false`".
 5. It prints `[PASS]`, `[FAIL]` or `[WARN]` per item, and a remediation for each failure.
 
-On a fresh practice cluster, the test runs printed 37 to 39 passes, 10 to 12 failures and 11 warnings for the master target. Profiling failed on all three components. Profiling is a debug feature that serves `/debug/pprof` with details about the process's memory and threads, which helps an attacker study the process while production never needs it.
+On a new practice cluster, test runs reported 37 to 39 passes, 10 to 12 failures and 11 warnings for the master target. Profiling failed for all three components. Profiling exposes `/debug/pprof`, which reports details about process memory and threads. It helps developers debug, but production does not need to expose it to attackers.
 
-**What this stops.** The benchmark stops the slow drift where each cluster ends up with a slightly different and slightly weaker set of flags. It gives a security team one shared list to argue about, instead of a hundred opinions.
+**What this stops.** The benchmark helps prevent clusters from drifting into different and weaker settings. It gives security teams one shared checklist to review instead of relying on many separate opinions.
 
-**Exam traps.** kube-bench reads the flags of the running processes, so a fix shows up only after the kubelet restarts the static pod, which is why the solution waits for the API server before it runs kube-bench again. A file permission check such as 4.1.9 reads the file on disk and passes at once. A later `kubeadm upgrade` rewrites the manifests and drops hand-added flags, which [module 4.2](02-hardening-access-to-the-api.md#task-4-upgrade-the-cluster-with-kubeadm) measured.
+**Exam traps.** kube-bench checks flags on running processes. A flag change takes effect only after the kubelet restarts the static pod, so the solution waits for the API server before running kube-bench again. A file-permission check such as 4.1.9 reads the file on disk and passes as soon as the mode is fixed. A later `kubeadm upgrade` rewrites the manifests and removes manually added flags, as [module 4.2](02-hardening-access-to-the-api.md#task-4-upgrade-the-cluster-with-kubeadm) shows.
 
 ## Concept: TLS versions, cipher suites and downgrades
 
-Every connection between Kubernetes components uses TLS, the protocol that encrypts traffic and proves the server's identity. TLS has changed a lot over two decades, and the old versions (SSL 3.0, TLS 1.0 and TLS 1.1) and some old algorithms have known weaknesses that attackers exploit with ready-made tools.
+Kubernetes components use TLS to encrypt traffic and prove a server's identity. Older versions, including SSL 3.0, TLS 1.0 and TLS 1.1, and some older algorithms have known weaknesses that attackers can exploit with ready-made tools.
 
-A TLS connection starts with a **handshake**, a short negotiation before any data flows:
+A TLS connection begins with a **handshake**, a short negotiation before data is sent:
 
 1. The client sends a hello that lists the TLS versions and cipher suites it supports. A **cipher suite** is the set of algorithms that encrypts and signs the traffic.
 2. The server picks the highest version and the best suite that both sides support.
 3. The server sends its certificate, and both sides agree on fresh keys.
 4. Everything after that travels encrypted.
 
-Step 2 opens the door to a **downgrade attack**. An attacker in the middle of the network tampers with the hello or blocks the first attempts, so client and server settle on an old version or a weak suite, and the attacker then breaks that weak connection. TLS 1.3 carries a built-in signal that detects such tampering, but the signal helps only when both sides refuse the old versions in the first place. That is why the CIS benchmark asks every component to set a minimum version and a list of strong suites, because a server that never speaks TLS 1.0 never gets talked down to it.
+This negotiation can allow a **downgrade attack**. An attacker between the client and server may change the hello or block early attempts, making both sides choose an old version or weak cipher suite. The attacker can then attack that weaker connection. TLS 1.3 includes a signal for detecting this tampering, but both sides must also refuse old versions. That is why the CIS benchmark requires a minimum version and strong cipher suites: a server that refuses TLS 1.0 cannot be forced to use it.
 
 Each component spells the setting differently, and the exam checks the exact spelling:
 
@@ -160,28 +160,28 @@ Each component spells the setting differently, and the exam checks the exact spe
 | etcd | flag in its static pod | `--tls-min-version=TLS1.3` | `--cipher-suites=...` |
 | kubelet | `/var/lib/kubelet/config.yaml` | `tlsMinVersion: VersionTLS13` | `tlsCipherSuites: [...]` |
 
-TLS 1.3 has a fixed, short list of suites, so a cipher suite list only means something for TLS 1.2. kubeadm signs its certificates with RSA keys, which means you pick `ECDHE_RSA` suites, because a list of only `ECDHE_ECDSA` suites leaves the API server with no suite its own certificate supports.
+TLS 1.3 has a fixed, short list of cipher suites, so the configured suite list applies only to TLS 1.2. kubeadm signs its certificates with RSA keys, so choose `ECDHE_RSA` suites. If you configure only `ECDHE_ECDSA` suites, the API server has no suite compatible with its certificate.
 
-`openssl s_client` tests a setting from the node. `-tls1_2` and `-tls1_1` force a version, and `-cipher` offers a single suite. The test run's check reads `Cipher is ...` from the output, which names the suite on success and says `(NONE)` on a refusal.
+Run `openssl s_client` on the node to test the settings. `-tls1_2` and `-tls1_1` force a TLS version, while `-cipher` offers one cipher suite. In the test output, `Cipher is ...` names the selected suite when the connection succeeds. `(NONE)` means the server refused it.
 
-**What this stops.** A minimum version and a suite list stop downgrade attacks and stop clients from settling on a suite with a known break. They also keep old, unpatched tools away from the cluster entirely, which is usually a feature.
+**What this stops.** A minimum TLS version and a strong suite list prevent downgrade attacks and prevent clients from choosing known-weak algorithms. Older, unpatched tools may no longer connect, which is often the intended result.
 
-**Exam traps.** Before the fix, the test run's API server still accepted `ECDHE-RSA-CHACHA20-POLY1305`, a suite the task didn't list. OpenSSL names suites differently from Go, the language Kubernetes is written in, so `ECDHE-RSA-AES128-GCM-SHA256` in OpenSSL becomes `TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256` in a flag. Restarting the API server and etcd together took 2 minutes 24 seconds in the test run, so wait before you test.
+**Exam traps.** Before the fix, the API server in the test run still accepted `ECDHE-RSA-CHACHA20-POLY1305`, even though the task did not list it. OpenSSL and Go use different names for cipher suites. OpenSSL's `ECDHE-RSA-AES128-GCM-SHA256` becomes `TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256` in a flag. Restarting the API server and etcd together took 2 minutes 24 seconds in the test run, so wait for them before testing.
 
 ## Concept: the kubelet's own API
 
-Every kubelet runs an HTTPS API on port 10250, and the API server uses it for `kubectl logs`, `exec` and `port-forward`. The API answers requests such as "list the pods that run here" and "run this command in that container", so whoever talks to it freely owns every container on the node.
+Each kubelet runs an HTTPS API on port 10250. The API server uses it for `kubectl logs`, `exec` and `port-forward`. The API can list pods on the node or run a command in a container. Anyone who can use it without checks can control every container on that node.
 
 ![A caller reaches port 10250, the kubelet authenticates it, asks the API server whether RBAC allows the call, and only then serves pod data. Port 10255 serves pod specs with no checks](../../docs/diagrams/chapters/cks-kubelet-ports.svg)
 
-When the kubelet is set up right, a request to port 10250 passes four steps:
+With the right settings, a request to port 10250 passes four checks:
 
 1. A caller connects to port 10250 over HTTPS.
 2. The kubelet authenticates the caller: a client certificate signed by the cluster's certificate authority, or a bearer token that the kubelet checks with the API server.
 3. The kubelet asks the API server whether this caller may do this action on this node, and the API server answers with an RBAC decision.
 4. Only then does the kubelet hand out logs, run `exec` or list pods.
 
-Three settings in the kubelet config file decide whether those steps happen. kubeadm sets all three correctly, and a careless edit undoes them:
+Three settings in the kubelet config determine whether these checks happen. kubeadm sets them correctly, but a careless edit can remove that protection:
 
 1. `authentication.anonymous.enabled: false` turns away requests without a certificate or token. With it on, step 2 lets strangers through as `system:anonymous`.
 2. `authorization.mode: Webhook` makes the kubelet ask the API server in step 3. `AlwaysAllow` skips step 3 and lets any authenticated caller do anything.
@@ -253,8 +253,15 @@ Real platform teams rarely make these changes by hand on each cluster, because h
 
 Prepare the task from your Mac, which creates the namespace, the three pods and their Services:
 
-```console
-$ ./lab.sh task setup 4.1.1
+**Command**
+
+```bash
+./lab.sh task setup 4.1.1
+```
+
+**Result**
+
+```text
 == setup task 4.1.1
 pod/frontend created
 pod/api created
@@ -274,17 +281,44 @@ pod/frontend condition met
 
 These commands show the pods, their labels and the policies, and they test a connection from one pod to another:
 
-```console
-root@practice-control-plane:~# k -n team-app get pods --show-labels
+**Command**
+
+```bash
+k -n team-app get pods --show-labels
+```
+
+**Result**
+
+```text
 NAME       READY   STATUS    RESTARTS   AGE   LABELS
 api        1/1     Running   0          1s    app=api
 db         1/1     Running   0          1s    app=db
 frontend   1/1     Running   0          1s    app=frontend
-root@practice-control-plane:~# k -n kube-system get pods -l k8s-app=kube-dns --show-labels
+```
+
+**Command**
+
+```bash
+k -n kube-system get pods -l k8s-app=kube-dns --show-labels
+```
+
+**Result**
+
+```text
 NAME                       READY   STATUS    RESTARTS   AGE    LABELS
 coredns-559f6c778d-658ss   1/1     Running   0          119s   k8s-app=kube-dns,pod-template-hash=559f6c778d
 coredns-559f6c778d-vvm8z   1/1     Running   0          119s   k8s-app=kube-dns,pod-template-hash=559f6c778d
-root@practice-control-plane:~# k explain networkpolicy.spec.egress.to
+```
+
+**Command**
+
+```bash
+k explain networkpolicy.spec.egress.to
+```
+
+**Result**
+
+```text
 GROUP:      networking.k8s.io
 KIND:       NetworkPolicy
 VERSION:    v1
@@ -307,7 +341,17 @@ FIELDS:
     ipBlock defines policy on a particular IPBlock. If this field is set then
     neither of the other fields can be.
 ...
-root@practice-control-plane:~# k -n team-app exec frontend -- wget -qO- -T 3 http://api
+```
+
+**Command**
+
+```bash
+k -n team-app exec frontend -- wget -qO- -T 3 http://api
+```
+
+**Result**
+
+```text
 <!DOCTYPE html>
 <html>
 <head>
@@ -382,8 +426,15 @@ Two details decide whether the policies work, and both come from the theory:
 
 Run the check from your Mac, which tests each allowed and refused path with real connections:
 
-```console
-$ ./lab.sh task check 4.1.1
+**Command**
+
+```bash
+./lab.sh task check 4.1.1
+```
+
+**Result**
+
+```text
 == check task 4.1.1
   PASS  NetworkPolicy default-deny selects every pod, Ingress and Egress
   PASS  frontend reaches api on port 80, by name
@@ -398,8 +449,15 @@ In the test run, the check failed three of four items before the solution and pa
 
 **Time budget:** 4 minutes. **Host:** `practice-control-plane`.
 
-```console
-$ ./lab.sh task setup 4.1.2
+**Command**
+
+```bash
+./lab.sh task setup 4.1.2
+```
+
+**Result**
+
+```text
 == setup task 4.1.2
 pod/worker created
 pod/worker condition met
@@ -430,8 +488,15 @@ The policy selects every pod for egress, so egress becomes an allow list, and th
 
 </details>
 
-```console
-$ ./lab.sh task check 4.1.2
+**Command**
+
+```bash
+./lab.sh task check 4.1.2
+```
+
+**Result**
+
+```text
 == check task 4.1.2
   PASS  NetworkPolicy deny-metadata exists and selects every pod
   PASS  it allows 0.0.0.0/0 except 169.254.169.254/32
@@ -445,8 +510,15 @@ In the test run, the worker pod reached the API server's port both before and af
 
 **Time budget:** 8 minutes. **Host:** `practice-control-plane`.
 
-```console
-$ ./lab.sh task setup 4.1.3     # seeds nothing: a fresh kubeadm cluster fails these checks already
+**Command**
+
+```bash
+./lab.sh task setup 4.1.3     # seeds nothing: a fresh kubeadm cluster fails these checks already
+```
+
+**Result**
+
+```text
 == setup task 4.1.3
   nothing to seed: a fresh kubeadm cluster already fails these checks
 ```
@@ -455,8 +527,15 @@ $ ./lab.sh task setup 4.1.3     # seeds nothing: a fresh kubeadm cluster fails t
 
 Start by reading the report, which lists every check of the master target with its result and, for each failure, a remediation:
 
-```console
-root@practice-control-plane:~# kube-bench run --targets master | grep -E '^\[FAIL\]|checks (PASS|FAIL|WARN)'
+**Command**
+
+```bash
+kube-bench run --targets master | grep -E '^\[FAIL\]|checks (PASS|FAIL|WARN)'
+```
+
+**Result**
+
+```text
 [FAIL] 1.1.7 Ensure that the etcd pod specification file permissions are set to 600 or more restrictive (Automated)
 [FAIL] 1.1.8 Ensure that the etcd pod specification file ownership is set to root:root (Automated)
 [FAIL] 1.1.12 Ensure that the etcd data directory ownership is set to etcd:etcd (Automated)
@@ -475,7 +554,17 @@ root@practice-control-plane:~# kube-bench run --targets master | grep -E '^\[FAI
 37 checks PASS
 12 checks FAIL
 11 checks WARN
-root@practice-control-plane:~# kube-bench run --targets master --check 1.2.15     # one check, with its remediation
+```
+
+**Command**
+
+```bash
+kube-bench run --targets master --check 1.2.15     # one check, with its remediation
+```
+
+**Result**
+
+```text
 [INFO] 1 Control Plane Security Configuration
 [INFO] 1.2 API Server
 [FAIL] 1.2.15 Ensure that the --profiling argument is set to false (Automated)
@@ -485,7 +574,17 @@ root@practice-control-plane:~# kube-bench run --targets master --check 1.2.15   
 on the control plane node and set the below parameter.
 --profiling=false
 ...
-root@practice-control-plane:~# kube-bench run --targets node --check 4.1.9
+```
+
+**Command**
+
+```bash
+kube-bench run --targets node --check 4.1.9
+```
+
+**Result**
+
+```text
 [INFO] 4 Worker Node Security Configuration
 [INFO] 4.1 Worker Node Configuration Files
 [FAIL] 4.1.9 If the kubelet config.yaml configuration file is being used validate permissions set to 600 or more restrictive (Automated)
@@ -503,9 +602,28 @@ On a fresh cluster, the test runs printed 37 to 39 passes, 10 to 12 failures and
 
 Each profiling fix is one flag in a static pod manifest. Back the files up outside the manifests folder first, because the kubelet starts every file inside that folder, backups included:
 
-```console
-root@practice-control-plane:~# cp /etc/kubernetes/manifests/kube-{apiserver,controller-manager,scheduler}.yaml /root/
-root@practice-control-plane:~# vim /etc/kubernetes/manifests/kube-apiserver.yaml
+**Command**
+
+```bash
+cp /etc/kubernetes/manifests/kube-{apiserver,controller-manager,scheduler}.yaml /root/
+```
+
+**Result**
+
+```text
+No output.
+```
+
+**Command**
+
+```bash
+vim /etc/kubernetes/manifests/kube-apiserver.yaml
+```
+
+**Result**
+
+```text
+No output.
 ```
 
 The transcript leaves out the editor session.
@@ -520,21 +638,59 @@ In each of the three files, add one line under the component's command:
 
 Then fix the permissions of the kubelet's config file and wait until the control plane runs again with the new flags:
 
-```console
-root@practice-control-plane:~# chmod 600 /var/lib/kubelet/config.yaml
-root@practice-control-plane:~# watch crictl ps                                        # the three containers restart
+**Command**
+
+```bash
+chmod 600 /var/lib/kubelet/config.yaml
+```
+
+**Result**
+
+```text
+No output.
+```
+
+**Command**
+
+```bash
+watch crictl ps                                        # the three containers restart
+```
+
+**Result**
+
+```text
 CONTAINER           IMAGE               CREATED             STATE               NAME                      ATTEMPT             POD ID              POD                                       NAMESPACE
 4f12f796cfbbe       98d6e75e244ec       21 seconds ago      Running             kube-apiserver            0                   8f4e3dee2d32d       kube-apiserver-practice-control-plane                     kube-system
 c2af601e4936d       9b3e36c80c30c       47 seconds ago      Running             kube-controller-manager   0                   f4f4b91a0d99e       kube-controller-manager-practice-control-plane            kube-system
 3a0934b56ea01       49e9d3ff0096f       48 seconds ago      Running             kube-scheduler            0                   4152f9479e584       kube-scheduler-practice-control-plane                     kube-system
 ...
-root@practice-control-plane:~# k -n kube-system get pods -l tier=control-plane
+```
+
+**Command**
+
+```bash
+k -n kube-system get pods -l tier=control-plane
+```
+
+**Result**
+
+```text
 NAME                             READY   STATUS    RESTARTS   AGE
 etcd-practice-control-plane                      1/1     Running   4          3m20s
 kube-apiserver-practice-control-plane            1/1     Running   0          21s
 kube-controller-manager-practice-control-plane   1/1     Running   0          3m20s
 kube-scheduler-practice-control-plane            1/1     Running   0          2s
-root@practice-control-plane:~# kube-bench run --targets master,node --check 1.2.15,1.3.2,1.4.1,4.1.9
+```
+
+**Command**
+
+```bash
+kube-bench run --targets master,node --check 1.2.15,1.3.2,1.4.1,4.1.9
+```
+
+**Result**
+
+```text
 ...
 [PASS] 1.2.15 Ensure that the --profiling argument is set to false (Automated)
 ...
@@ -552,8 +708,15 @@ In the test run, the three pods came back in under a minute, and kube-bench then
 
 </details>
 
-```console
-$ ./lab.sh task check 4.1.3
+**Command**
+
+```bash
+./lab.sh task check 4.1.3
+```
+
+**Result**
+
+```text
 == check task 4.1.3
   PASS  kube-bench 1.2.15 passes
   PASS  kube-bench 1.3.2 passes
@@ -567,8 +730,15 @@ $ ./lab.sh task check 4.1.3
 
 **Time budget:** 6 minutes. **Host:** `practice-control-plane`.
 
-```console
-$ ./lab.sh task setup 4.1.4
+**Command**
+
+```bash
+./lab.sh task setup 4.1.4
+```
+
+**Result**
+
+```text
 == setup task 4.1.4
 deployment.apps/shop created
 service/shop exposed
@@ -591,10 +761,27 @@ The ingress controller listens on NodePort 30443 for HTTPS and on 30080 for HTTP
 
 Two imperative commands create the Secret and the Ingress, so no YAML is needed:
 
-```console
-root@practice-control-plane:~# k -n web create secret tls shop-tls --cert=/root/cks/shop.crt --key=/root/cks/shop.key
+**Command**
+
+```bash
+k -n web create secret tls shop-tls --cert=/root/cks/shop.crt --key=/root/cks/shop.key
+```
+
+**Result**
+
+```text
 secret/shop-tls created
-root@practice-control-plane:~# k -n web create ingress shop --class=nginx --rule="shop.cks.local/*=shop:80,tls=shop-tls"
+```
+
+**Command**
+
+```bash
+k -n web create ingress shop --class=nginx --rule="shop.cks.local/*=shop:80,tls=shop-tls"
+```
+
+**Result**
+
+```text
 ingress.networking.k8s.io/shop created
 ```
 
@@ -602,12 +789,39 @@ The `tls=shop-tls` part of `--rule` writes the Ingress's `tls` section. ingress-
 
 Test it from the node. `--resolve` makes curl send the right host name to an IP address without touching DNS, which is how you reach a host name that no DNS server knows:
 
-```console
-root@practice-control-plane:~# curl -sk -o /dev/null -w '%{http_code}\n' --resolve shop.cks.local:30443:127.0.0.1 https://shop.cks.local:30443/
+**Command**
+
+```bash
+curl -sk -o /dev/null -w '%{http_code}\n' --resolve shop.cks.local:30443:127.0.0.1 https://shop.cks.local:30443/
+```
+
+**Result**
+
+```text
 200
-root@practice-control-plane:~# echo | openssl s_client -connect 127.0.0.1:30443 -servername shop.cks.local 2>/dev/null | openssl x509 -noout -subject
+```
+
+**Command**
+
+```bash
+echo | openssl s_client -connect 127.0.0.1:30443 -servername shop.cks.local 2>/dev/null | openssl x509 -noout -subject
+```
+
+**Result**
+
+```text
 subject=CN = shop.cks.local
-root@practice-control-plane:~# curl -s -o /dev/null -w '%{http_code}\n' --resolve shop.cks.local:30080:127.0.0.1 http://shop.cks.local:30080/
+```
+
+**Command**
+
+```bash
+curl -s -o /dev/null -w '%{http_code}\n' --resolve shop.cks.local:30080:127.0.0.1 http://shop.cks.local:30080/
+```
+
+**Result**
+
+```text
 308
 ```
 
@@ -615,8 +829,15 @@ In the test run, these printed `200`, `subject=CN = shop.cks.local` and `308`. T
 
 </details>
 
-```console
-$ ./lab.sh task check 4.1.4
+**Command**
+
+```bash
+./lab.sh task check 4.1.4
+```
+
+**Result**
+
+```text
 == check task 4.1.4
   PASS  Secret shop-tls has type kubernetes.io/tls
   PASS  HTTPS on shop.cks.local:30443 answers 200
@@ -629,8 +850,15 @@ $ ./lab.sh task check 4.1.4
 
 **Time budget:** 3 minutes. **Host:** `practice-control-plane`.
 
-```console
-$ ./lab.sh task setup 4.1.5
+**Command**
+
+```bash
+./lab.sh task setup 4.1.5
+```
+
+**Result**
+
+```text
 == setup task 4.1.5
 total 98120
 -rwxr-xr-x 1 root root 57868450 Nov 14 22:51 kubectl
@@ -644,9 +872,27 @@ total 98120
 
 The checksum file on `dl.k8s.io` holds only the hash, so add the file name before you pass it to `sha512sum -c`:
 
-```console
-root@practice-control-plane:~# cd /opt/security/bin
-root@practice-control-plane:/opt/security/bin# for b in kubectl kube-proxy; do
+**Command**
+
+```bash
+cd /opt/security/bin
+```
+
+**Result**
+
+```text
+No output.
+```
+
+**Command**
+
+```bash
+for b in kubectl kube-proxy; do
+```
+
+**Result**
+
+```text
   echo "$(curl -fsSL https://dl.k8s.io/release/v1.37.1/bin/linux/arm64/$b.sha512) $b" | sha512sum -c || rm -f "$b"
 done
 kubectl: OK
@@ -658,8 +904,15 @@ The setup had appended three bytes to `kube-proxy`, which changed its checksum c
 
 </details>
 
-```console
-$ ./lab.sh task check 4.1.5
+**Command**
+
+```bash
+./lab.sh task check 4.1.5
+```
+
+**Result**
+
+```text
 == check task 4.1.5
   PASS  the tampered kube-proxy is gone
   PASS  kubectl stays, and matches the official v1.37.1 sha512
@@ -670,8 +923,15 @@ $ ./lab.sh task check 4.1.5
 
 **Time budget:** 7 minutes. **Host:** `practice-control-plane`.
 
-```console
-$ ./lab.sh task setup 4.1.6
+**Command**
+
+```bash
+./lab.sh task setup 4.1.6
+```
+
+**Result**
+
+```text
 == setup task 4.1.6
 pod/agent created
 pod/web created
@@ -690,8 +950,15 @@ pod/web condition met
 
 Find the API server's real address first, because the theory showed that the Service address never matches:
 
-```console
-root@practice-control-plane:~# k get endpointslice -n default -l kubernetes.io/service-name=kubernetes
+**Command**
+
+```bash
+k get endpointslice -n default -l kubernetes.io/service-name=kubernetes
+```
+
+**Result**
+
+```text
 NAME         ADDRESSTYPE   PORTS   ENDPOINTS         AGE
 kubernetes   IPv4          6443    192.168.117.2   4m26s
 ```
@@ -735,10 +1002,27 @@ spec:
 
 Test from the pod, with one name lookup, one connection to the API server and one connection that the policy must refuse:
 
-```console
-root@practice-control-plane:~# k -n egress-lab exec agent -- nc -z -w 3 kubernetes.default.svc.cluster.local 443 && echo api ok
+**Command**
+
+```bash
+k -n egress-lab exec agent -- nc -z -w 3 kubernetes.default.svc.cluster.local 443 && echo api ok
+```
+
+**Result**
+
+```text
 api ok
-root@practice-control-plane:~# k -n egress-lab exec agent -- wget -qO- -T 3 http://web      # download timed out
+```
+
+**Command**
+
+```bash
+k -n egress-lab exec agent -- wget -qO- -T 3 http://web      # download timed out
+```
+
+**Result**
+
+```text
 wget: download timed out
 command terminated with exit code 1
 ```
@@ -747,8 +1031,15 @@ The `nc` goes to the Service's port 443 while the policy names port 6443, and bo
 
 </details>
 
-```console
-$ ./lab.sh task check 4.1.6
+**Command**
+
+```bash
+./lab.sh task check 4.1.6
+```
+
+**Result**
+
+```text
 == check task 4.1.6
   PASS  NetworkPolicy deny-all-egress selects every pod for Egress and allows nothing
   PASS  agent resolves kubernetes.default
@@ -764,8 +1055,15 @@ In the test run, the check failed three of five items before the solution and pa
 
 **Time budget:** 5 minutes. **Host:** `practice-control-plane`.
 
-```console
-$ ./lab.sh task setup 4.1.7
+**Command**
+
+```bash
+./lab.sh task setup 4.1.7
+```
+
+**Result**
+
+```text
 == setup task 4.1.7
 pod/db created
 service/db created
@@ -783,8 +1081,15 @@ networkpolicy.networking.k8s.io/db-ingress created
 
 Read the policy and count the dashes under `from`, because each dash starts a separate peer:
 
-```console
-root@practice-control-plane:~# k -n team-db get netpol db-ingress -o yaml
+**Command**
+
+```bash
+k -n team-db get netpol db-ingress -o yaml
+```
+
+**Result**
+
+```text
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -830,21 +1135,45 @@ The `from` list has two items, so either selector lets a pod in, and `debug` liv
 
 The only change is the dash before `podSelector`, which goes away. Then test both sides, the pod that must get in and the pod that must not:
 
-```console
-root@practice-control-plane:~# k -n team-api exec api -- wget -qO- -T 3 http://db.team-db | head -4
+**Command**
+
+```bash
+k -n team-api exec api -- wget -qO- -T 3 http://db.team-db | head -4
+```
+
+**Result**
+
+```text
 <!DOCTYPE html>
 <html>
 <head>
 <title>Welcome to nginx!</title>
-root@practice-control-plane:~# k -n team-api exec debug -- wget -qO- -T 3 http://db.team-db       # download timed out
+```
+
+**Command**
+
+```bash
+k -n team-api exec debug -- wget -qO- -T 3 http://db.team-db       # download timed out
+```
+
+**Result**
+
+```text
 wget: download timed out
 command terminated with exit code 1
 ```
 
 </details>
 
-```console
-$ ./lab.sh task check 4.1.7
+**Command**
+
+```bash
+./lab.sh task check 4.1.7
+```
+
+**Result**
+
+```text
 == check task 4.1.7
   PASS  NetworkPolicy db-ingress still exists
   PASS  api in team-api reaches db
@@ -859,8 +1188,15 @@ In the test run, the setup printed `debug in team-api reaches db: yes`, and the 
 
 **Time budget:** 4 minutes. **Host:** `practice-control-plane`.
 
-```console
-$ ./lab.sh task setup 4.1.8
+**Command**
+
+```bash
+./lab.sh task setup 4.1.8
+```
+
+**Result**
+
+```text
 == setup task 4.1.8
 pod/server created
 pod/client created
@@ -892,19 +1228,54 @@ spec:
 
 `podSelector: {}` inside `from` means every pod in the policy's namespace. Test with the pod's address, because `server` has no Service:
 
-```console
-root@practice-control-plane:~# IP=$(k -n ports get pod server -o jsonpath='{.status.podIP}')
-root@practice-control-plane:~# k -n ports exec client -- wget -qO- -T 3 http://$IP:7050/       # ok
+**Command**
+
+```bash
+IP=$(k -n ports get pod server -o jsonpath='{.status.podIP}')
+```
+
+**Result**
+
+```text
+No output.
+```
+
+**Command**
+
+```bash
+k -n ports exec client -- wget -qO- -T 3 http://$IP:7050/       # ok
+```
+
+**Result**
+
+```text
 ok
-root@practice-control-plane:~# k -n ports exec client -- wget -qO- -T 3 http://$IP:8000/       # download timed out
+```
+
+**Command**
+
+```bash
+k -n ports exec client -- wget -qO- -T 3 http://$IP:8000/       # download timed out
+```
+
+**Result**
+
+```text
 wget: download timed out
 command terminated with exit code 1
 ```
 
 </details>
 
-```console
-$ ./lab.sh task check 4.1.8
+**Command**
+
+```bash
+./lab.sh task check 4.1.8
+```
+
+**Result**
+
+```text
 == check task 4.1.8
   PASS  NetworkPolicy server-ports opens one port entry, 7000 to 7100 with endPort
   PASS  client reaches server on 7000, 7050 and 7100
@@ -920,8 +1291,15 @@ The three Cilium tasks need a cluster whose kernel belongs to one machine, becau
 
 **Time budget:** 8 minutes. **Host:** `practice-control-plane`.
 
-```console
-$ ./lab.sh task setup 4.1.12
+**Command**
+
+```bash
+./lab.sh task setup 4.1.12
+```
+
+**Result**
+
+```text
 == setup task 4.1.12
 /etc/kubernetes/manifests/kube-apiserver.yaml:    - --tls-cert-file=/etc/kubernetes/pki/apiserver.crt
 /etc/kubernetes/manifests/kube-apiserver.yaml:    - --tls-private-key-file=/etc/kubernetes/pki/apiserver.key
@@ -939,9 +1317,28 @@ The setup shows that the API server still accepts an old suite, which in the tes
 
 Back up both manifests, then change etcd first. The API server is etcd's client and already speaks TLS 1.3, so it keeps working while etcd moves:
 
-```console
-root@practice-control-plane:~# cp /etc/kubernetes/manifests/{etcd,kube-apiserver}.yaml /root/
-root@practice-control-plane:~# vim /etc/kubernetes/manifests/etcd.yaml
+**Command**
+
+```bash
+cp /etc/kubernetes/manifests/{etcd,kube-apiserver}.yaml /root/
+```
+
+**Result**
+
+```text
+No output.
+```
+
+**Command**
+
+```bash
+vim /etc/kubernetes/manifests/etcd.yaml
+```
+
+**Result**
+
+```text
+No output.
 ```
 
 The transcript leaves out the editor session.
@@ -963,12 +1360,39 @@ Wait until `crictl ps --name etcd` shows a new container, then edit the API serv
 
 Test both from the node, with one refused version, one allowed suite and one refused suite:
 
-```console
-root@practice-control-plane:~# echo | openssl s_client -connect 127.0.0.1:6443 -tls1_2 -cipher ECDHE-RSA-CHACHA20-POLY1305 2>/dev/null | grep 'Cipher is'
+**Command**
+
+```bash
+echo | openssl s_client -connect 127.0.0.1:6443 -tls1_2 -cipher ECDHE-RSA-CHACHA20-POLY1305 2>/dev/null | grep 'Cipher is'
+```
+
+**Result**
+
+```text
 New, (NONE), Cipher is (NONE)
-root@practice-control-plane:~# echo | openssl s_client -connect 127.0.0.1:6443 -tls1_2 -cipher ECDHE-RSA-AES128-GCM-SHA256 2>/dev/null | grep 'Cipher is'
+```
+
+**Command**
+
+```bash
+echo | openssl s_client -connect 127.0.0.1:6443 -tls1_2 -cipher ECDHE-RSA-AES128-GCM-SHA256 2>/dev/null | grep 'Cipher is'
+```
+
+**Result**
+
+```text
 New, TLSv1.2, Cipher is ECDHE-RSA-AES128-GCM-SHA256
-root@practice-control-plane:~# echo | openssl s_client -connect 127.0.0.1:2379 -tls1_2 2>/dev/null | grep 'Cipher is'
+```
+
+**Command**
+
+```bash
+echo | openssl s_client -connect 127.0.0.1:2379 -tls1_2 2>/dev/null | grep 'Cipher is'
+```
+
+**Result**
+
+```text
 New, (NONE), Cipher is (NONE)
 ```
 
@@ -976,8 +1400,15 @@ OpenSSL names the suites differently from Go, so `ECDHE-RSA-AES128-GCM-SHA256` i
 
 </details>
 
-```console
-$ ./lab.sh task check 4.1.12
+**Command**
+
+```bash
+./lab.sh task check 4.1.12
+```
+
+**Result**
+
+```text
 == check task 4.1.12
   PASS  the API server sets --tls-min-version=VersionTLS12 and the two cipher suites
   PASS  the API server accepts ECDHE-RSA-AES128-GCM-SHA256 on TLS 1.2
@@ -993,8 +1424,15 @@ $ ./lab.sh task check 4.1.12
 
 **Time budget:** 6 minutes. **Host:** `practice-worker`.
 
-```console
-$ ./lab.sh task setup 4.1.13
+**Command**
+
+```bash
+./lab.sh task setup 4.1.13
+```
+
+**Result**
+
+```text
 == setup task 4.1.13
   read-only port /pods: 200
   anonymous /pods on 10250: 200
@@ -1016,9 +1454,28 @@ The setup prints what a stranger gets from the kubelet, which in the test run wa
 
 `systemctl cat kubelet` shows where the config file lives, `--config=/var/lib/kubelet/config.yaml`. Back it up and edit it:
 
-```console
-root@practice-worker:~# cp /var/lib/kubelet/config.yaml /root/
-root@practice-worker:~# vim /var/lib/kubelet/config.yaml
+**Command**
+
+```bash
+cp /var/lib/kubelet/config.yaml /root/
+```
+
+**Result**
+
+```text
+No output.
+```
+
+**Command**
+
+```bash
+vim /var/lib/kubelet/config.yaml
+```
+
+**Result**
+
+```text
+No output.
 ```
 
 The transcript leaves out the editor session.
@@ -1037,11 +1494,39 @@ tlsMinVersion: VersionTLS13
 
 Then restart the kubelet, because it reads the file only at start, and test again:
 
-```console
-root@practice-worker:~# systemctl restart kubelet
-root@practice-worker:~# curl -s http://127.0.0.1:10255/pods; echo "rc=$?"                     # rc=7, connection refused
+**Command**
+
+```bash
+systemctl restart kubelet
+```
+
+**Result**
+
+```text
+No output.
+```
+
+**Command**
+
+```bash
+curl -s http://127.0.0.1:10255/pods; echo "rc=$?"                     # rc=7, connection refused
+```
+
+**Result**
+
+```text
 rc=7
-root@practice-worker:~# curl -sk -o /dev/null -w '%{http_code}\n' https://127.0.0.1:10250/pods  # 401
+```
+
+**Command**
+
+```bash
+curl -sk -o /dev/null -w '%{http_code}\n' https://127.0.0.1:10250/pods  # 401
+```
+
+**Result**
+
+```text
 401
 ```
 
@@ -1049,8 +1534,15 @@ root@practice-worker:~# curl -sk -o /dev/null -w '%{http_code}\n' https://127.0.
 
 </details>
 
-```console
-$ ./lab.sh task check 4.1.13
+**Command**
+
+```bash
+./lab.sh task check 4.1.13
+```
+
+**Result**
+
+```text
 == check task 4.1.13
   PASS  nothing answers on the read-only port 10255
   PASS  an anonymous request to the kubelet API gets 401
@@ -1064,8 +1556,15 @@ $ ./lab.sh task check 4.1.13
 
 Tasks 1, 2 and 4 to 8 leave only namespaces and files behind, while tasks 3 and 12 changed static pods and task 13 changed the kubelet on `practice-worker`. To start the next module from a fresh cluster, run the reset, which deletes both node containers and builds the cluster again from the cached node image:
 
-```console
-$ ./lab.sh practice reset
+**Command**
+
+```bash
+./lab.sh practice reset
+```
+
+**Result**
+
+```text
 Deleting cluster "practice" ...
 ...
 === 1/6 node image practice-node:v1.37.1

@@ -2,15 +2,15 @@
 
 > New to a term here, like AppArmor or WireGuard? The [glossary](../glossary.md#the-practice-cluster-and-the-security-modules) explains every term the security modules use.
 
-**Before this module:** the theory in the modules these tasks come from. [Module 4.1](01-setting-up-a-secure-cluster.md#concept-layer-3-and-4-and-layer-7) explains Cilium's policies, [module 4.3](03-hardening-nodes.md#concept-kernel-modules) kernel modules, [module 4.4](04-hardening-workloads.md#concept-pod-to-pod-encryption) pod-to-pod encryption, and [module 4.6](06-runtime-security-and-auditing.md#concept-apparmor-a-filter-on-paths) AppArmor.
+**Before this module:** read the relevant theory first. [Module 4.1](01-setting-up-a-secure-cluster.md#concept-layer-3-and-4-and-layer-7) explains Cilium policies, [module 4.3](03-hardening-nodes.md#concept-kernel-modules) explains kernel modules, [module 4.4](04-hardening-workloads.md#concept-pod-to-pod-encryption) covers pod-to-pod encryption, and [module 4.6](06-runtime-security-and-auditing.md#concept-apparmor-a-filter-on-paths) explains AppArmor.
 
 **You need:** a virtual machine with a kernel of its own, as [The VM for module 4.7](../../README.md#the-vm-for-the-kernel-tasks) explains. On a Mac that is the Lima VM `cks-lima`, which `./platform-engineering/practice/cluster/lima.sh create` builds.
 
-The practice cluster runs on two kind nodes, which are containers that share one Linux kernel with each other and with every other container in the Docker engine. Most security controls live in Kubernetes or in a container runtime, so the shared kernel never gets in their way. Seven tasks are different, because they change the kernel itself: three Cilium tasks load eBPF programs into it, one task keeps kernel modules out of it, one turns on WireGuard encryption in it, and two load AppArmor profiles into it. That shared kernel has no AppArmor and no WireGuard, and Cilium there would rewire the network of every container at once. So these tasks run on a VM whose kernel belongs to it alone, and they sit together in this module.
+The practice cluster uses two kind nodes. Each kind node is a container, and both share the Docker engine's Linux kernel. Most security controls run in Kubernetes or the container runtime, so this shared kernel is not a problem. Seven tasks need to change the kernel itself: three Cilium tasks load eBPF programs, one blocks kernel modules, one enables WireGuard encryption, and two load AppArmor profiles. The shared kernel has neither AppArmor nor WireGuard. Running Cilium there would also change networking for every container. These tasks therefore use a VM with its own kernel and are grouped in this module.
 
-gVisor and Falco stay in their modules on the practice cluster. gVisor brings its own user-space kernel, and Falco only watches system calls, so neither needs a kernel to itself, and the test runs passed both on kind.
+gVisor and Falco remain on the practice cluster. gVisor uses its own user-space kernel, and Falco only watches system calls. Neither needs a separate VM kernel, and both passed their test runs on kind.
 
-Each task names its host. On a Mac, `cks-lima` is the Lima VM, and `./platform-engineering/practice/cluster/lima.sh shell` opens a root shell there. On [Proxmox](../practice-cluster.md#the-practice-cluster-on-proxmox-vms), the kernel module and AppArmor tasks run on `cks-w1` from the toolbox on `pe-lab`, as [the VM page](../practice-cluster.md#where-each-task-runs) explains, and the Cilium tasks run on the Cilium VM `practice-cilium`, which `./lab.sh practice cilium up` turns into a one-node cluster with Cilium, the same one the Lima VM holds on a Mac. Task ids run from 4.7.1 to 4.7.7, so `./lab.sh task setup 4.7.6` prepares task 6. On a Mac, run the task commands in a terminal outside `./lab.sh shell`, because they reach the VM with `limactl`, which only your Mac has. On Proxmox, run them inside `./lab.sh shell` on `pe-lab`, because they reach the VMs over SSH. In the test run on 21 November 2026, from a fresh clone with only Docker, git and Lima on the PATH, every task failed its check after setup and passed after its solution. The same held on Proxmox in a second run that day, from a fresh clone inside `./lab.sh shell` on `pe-lab` with `PRACTICE_PLATFORM=vms`.
+Each task names the host where it runs. On a Mac, the Lima VM is `cks-lima`; run `./platform-engineering/practice/cluster/lima.sh shell` to open a root shell there. On [Proxmox](../practice-cluster.md#the-practice-cluster-on-proxmox-vms), the kernel-module and AppArmor tasks run on `cks-w1` from the `pe-lab` toolbox, as [the VM page](../practice-cluster.md#where-each-task-runs) explains. The Cilium tasks run on the `practice-cilium` VM, which `./lab.sh practice cilium up` configures as a one-node cluster. It serves the same role as the Lima VM on a Mac. Task IDs run from 4.7.1 to 4.7.7; for example, `./lab.sh task setup 4.7.6` prepares task 6. On a Mac, run task commands in a terminal outside `./lab.sh shell`; they use `limactl`, which is installed on your Mac. On Proxmox, run them inside `./lab.sh shell` on `pe-lab`; they connect to the VMs over SSH. In a test on 21 November 2026, every task failed its check after setup and passed after its solution, starting from a fresh clone with Docker, git and Lima on the PATH. The same result was recorded on Proxmox in a second fresh-clone test with `PRACTICE_PLATFORM=vms`.
 
 | Task | Topic | Kernel feature |
 |---|---|---|
@@ -26,12 +26,29 @@ Each task names its host. On a Mac, `cks-lima` is the Lima VM, and `./platform-e
 
 **Time budget:** 5 minutes. **Host:** `cks-lima`.
 
-```console
-$ ./platform-engineering/practice/cluster/lima.sh start      # once, when the VM is off
+**Command**
+
+```bash
+./platform-engineering/practice/cluster/lima.sh start      # once, when the VM is off
+```
+
+**Result**
+
+```text
 ...
 time="2026-11-14T22:52:45Z" level=info msg="READY. Run `limactl shell cks-lima` to open the shell."
 cluster ready
-$ ./lab.sh task setup 4.7.1
+```
+
+**Command**
+
+```bash
+./lab.sh task setup 4.7.1
+```
+
+**Result**
+
+```text
 == setup task 4.7.1
 pod/backend created
 service/backend created
@@ -47,7 +64,7 @@ pod/other condition met
 <details>
 <summary>Solution</summary>
 
-The Cilium docs' pages "Layer 3 examples" and "Layer 4 examples" hold this shape, so you copy it from there in the exam:
+The Cilium documentation pages "Layer 3 examples" and "Layer 4 examples" show this policy shape:
 
 ```yaml
 apiVersion: cilium.io/v2
@@ -66,26 +83,60 @@ spec:
       - {port: "80", protocol: TCP}
 ```
 
-The port is a string in a CiliumNetworkPolicy. A peer in `fromEndpoints` without a namespace label matches pods in the policy's own namespace only, the same way a plain `podSelector` does.
+In a CiliumNetworkPolicy, write the port as a string. A peer in `fromEndpoints` without a namespace label matches pods only in the policy's namespace, like a plain `podSelector`.
 
-```console
-root@cks-lima:~# k -n cilium-l4 get cnp
+**Command**
+
+```bash
+k -n cilium-l4 get cnp
+```
+
+**Result**
+
+```text
 NAME              AGE   VALID
 backend-ingress   20s   True
-root@cks-lima:~# k -n cilium-l4 exec frontend -- wget -qO- -T 3 http://backend | head -4
+```
+
+**Command**
+
+```bash
+k -n cilium-l4 exec frontend -- wget -qO- -T 3 http://backend | head -4
+```
+
+**Result**
+
+```text
 <!DOCTYPE html>
 <html>
 <head>
 <title>Welcome to nginx!</title>
-root@cks-lima:~# k -n cilium-l4 exec other -- wget -qO- -T 3 http://backend          # download timed out
+```
+
+**Command**
+
+```bash
+k -n cilium-l4 exec other -- wget -qO- -T 3 http://backend          # download timed out
+```
+
+**Result**
+
+```text
 wget: download timed out
 command terminated with exit code 1
 ```
 
 </details>
 
-```console
-$ ./lab.sh task check 4.7.1
+**Command**
+
+```bash
+./lab.sh task check 4.7.1
+```
+
+**Result**
+
+```text
 == check task 4.7.1
   PASS  CiliumNetworkPolicy backend-ingress selects app=backend and opens only TCP 80
   PASS  frontend reaches backend on port 80
@@ -97,8 +148,15 @@ $ ./lab.sh task check 4.7.1
 
 **Time budget:** 6 minutes. **Host:** `cks-lima`.
 
-```console
-$ ./lab.sh task setup 4.7.2
+**Command**
+
+```bash
+./lab.sh task setup 4.7.2
+```
+
+**Result**
+
+```text
 == setup task 4.7.2
 pod/api created
 service/api created
@@ -118,7 +176,7 @@ pod/other condition met
 <details>
 <summary>Solution</summary>
 
-A layer 7 rule hangs under `toPorts`, next to the port whose traffic it filters:
+A layer 7 rule goes under `toPorts`, beside the port whose traffic it checks:
 
 ```yaml
 apiVersion: cilium.io/v2
@@ -141,15 +199,42 @@ spec:
           path: "/public/.*"
 ```
 
-`path` is a regular expression, so `/public/.*` covers everything under the folder. Test three requests, one allowed and two refused:
+`path` is a regular expression, so `/public/.*` matches everything under that path. Test one allowed request and two that should be refused:
 
-```console
-root@cks-lima:~# k -n cilium-l7 exec client -- wget -qO- -T 5 http://api/public/                  # public
+**Command**
+
+```bash
+k -n cilium-l7 exec client -- wget -qO- -T 5 http://api/public/                  # public
+```
+
+**Result**
+
+```text
 public
-root@cks-lima:~# k -n cilium-l7 exec client -- wget -qO- -T 5 http://api/admin/                   # 403
+```
+
+**Command**
+
+```bash
+k -n cilium-l7 exec client -- wget -qO- -T 5 http://api/admin/                   # 403
+```
+
+**Result**
+
+```text
 wget: server returned error: HTTP/1.1 403 Forbidden
 command terminated with exit code 1
-root@cks-lima:~# k -n cilium-l7 exec client -- wget -qO- -T 5 --post-data=x http://api/public/    # 403
+```
+
+**Command**
+
+```bash
+k -n cilium-l7 exec client -- wget -qO- -T 5 --post-data=x http://api/public/    # 403
+```
+
+**Result**
+
+```text
 wget: server returned error: HTTP/1.1 403 Forbidden
 command terminated with exit code 1
 ```
@@ -158,8 +243,15 @@ In the test run, the second and third commands printed `wget: server returned er
 
 </details>
 
-```console
-$ ./lab.sh task check 4.7.2
+**Command**
+
+```bash
+./lab.sh task check 4.7.2
+```
+
+**Result**
+
+```text
 == check task 4.7.2
   PASS  CiliumNetworkPolicy api-l7 has an HTTP rule
   PASS  client gets /public/ with GET
@@ -175,8 +267,15 @@ In the test run, the check failed four of five items before the solution.
 
 **Time budget:** 6 minutes. **Host:** `cks-lima`.
 
-```console
-$ ./lab.sh task setup 4.7.3
+**Command**
+
+```bash
+./lab.sh task setup 4.7.3
+```
+
+**Result**
+
+```text
 == setup task 4.7.3
 pod/agent created
 pod/web created
@@ -230,10 +329,27 @@ Three details make these policies behave as the task asks:
 - `kube-apiserver` matches the API server wherever it runs, so the Service-address trap of [module 4.1, task 6](01-setting-up-a-secure-cluster.md#task-6-egress-to-dns-and-the-api-server-only) doesn't exist here, because Cilium works out the real address itself.
 - `protocol: ANY` covers DNS over UDP and TCP in one entry.
 
-```console
-root@cks-lima:~# k -n cilium-egress exec agent -- nc -z -w 3 kubernetes.default.svc.cluster.local 443 && echo api ok
+**Command**
+
+```bash
+k -n cilium-egress exec agent -- nc -z -w 3 kubernetes.default.svc.cluster.local 443 && echo api ok
+```
+
+**Result**
+
+```text
 api ok
-root@cks-lima:~# k -n cilium-egress exec web -- nc -z -w 3 1.1.1.1 443 || echo world blocked
+```
+
+**Command**
+
+```bash
+k -n cilium-egress exec web -- nc -z -w 3 1.1.1.1 443 || echo world blocked
+```
+
+**Result**
+
+```text
 command terminated with exit code 1
 world blocked
 ```
@@ -242,8 +358,15 @@ In the test run, the setup printed `web reaches 1.1.1.1:443 before any policy: y
 
 </details>
 
-```console
-$ ./lab.sh task check 4.7.3
+**Command**
+
+```bash
+./lab.sh task check 4.7.3
+```
+
+**Result**
+
+```text
 == check task 4.7.3
   PASS  CiliumNetworkPolicy deny-world denies egress to the world entity for every pod
   PASS  CiliumNetworkPolicy agent-egress uses the kube-apiserver entity
@@ -257,10 +380,27 @@ $ ./lab.sh task check 4.7.3
 
 **Time budget:** 4 minutes. **Host:** `cks-lima`.
 
-```console
-$ ./platform-engineering/practice/cluster/lima.sh start      # once, when the VM is off
+**Command**
+
+```bash
+./platform-engineering/practice/cluster/lima.sh start      # once, when the VM is off
+```
+
+**Result**
+
+```text
 cluster ready
-$ ./lab.sh task setup 4.7.4
+```
+
+**Command**
+
+```bash
+./lab.sh task setup 4.7.4
+```
+
+**Result**
+
+```text
 == setup task 4.7.4
 dccp                  114688  0
 tipc                  425984  0
@@ -271,16 +411,56 @@ tipc                  425984  0
 <details>
 <summary>Solution</summary>
 
-```console
-root@cks-lima:~# cat > /etc/modprobe.d/cks-blacklist.conf <<EOF
+**Command**
+
+```bash
+cat > /etc/modprobe.d/cks-blacklist.conf <<EOF
 install dccp /bin/false
 blacklist dccp
 install tipc /bin/false
 blacklist tipc
 EOF
-root@cks-lima:~# modprobe -r dccp tipc
-root@cks-lima:~# lsmod | grep -E '^(dccp|tipc) '       # prints nothing
-root@cks-lima:~# modprobe -n -v tipc                    # install /bin/false
+```
+
+**Result**
+
+```text
+No output.
+```
+
+**Command**
+
+```bash
+modprobe -r dccp tipc
+```
+
+**Result**
+
+```text
+No output.
+```
+
+**Command**
+
+```bash
+lsmod | grep -E '^(dccp|tipc) '       # prints nothing
+```
+
+**Result**
+
+```text
+No output.
+```
+
+**Command**
+
+```bash
+modprobe -n -v tipc                    # install /bin/false
+```
+
+**Result**
+
+```text
 install /bin/false 
 ```
 
@@ -288,8 +468,15 @@ In the test run, a direct `modprobe tipc` afterwards failed with `Error running 
 
 </details>
 
-```console
-$ ./lab.sh task check 4.7.4
+**Command**
+
+```bash
+./lab.sh task check 4.7.4
+```
+
+**Result**
+
+```text
 == check task 4.7.4
   PASS  tipc is not loaded
   PASS  modprobe refuses to load tipc
@@ -302,12 +489,29 @@ $ ./lab.sh task check 4.7.4
 
 **Time budget:** 5 minutes. **Host:** `cks-lima`.
 
-```console
-$ ./platform-engineering/practice/cluster/lima.sh start      # once, when the VM is off
+**Command**
+
+```bash
+./platform-engineering/practice/cluster/lima.sh start      # once, when the VM is off
+```
+
+**Result**
+
+```text
 ...
 time="2026-11-15T12:56:22Z" level=info msg="READY. Run `limactl shell cks-lima` to open the shell."
 cluster ready
-$ ./lab.sh task setup 4.7.5
+```
+
+**Command**
+
+```bash
+./lab.sh task setup 4.7.5
+```
+
+**Result**
+
+```text
 == setup task 4.7.5
 pod/web created
 service/web created
@@ -322,22 +526,69 @@ Encryption: Disabled (1/1 nodes)
 
 The Cilium docs' "WireGuard Transparent Encryption" page gives the Helm values, and the `cilium` command line tool applies them to the installed release:
 
-```console
-root@cks-lima:~# cilium upgrade --version 1.20.4 --reuse-values --set encryption.enabled=true --set encryption.type=wireguard
+**Command**
+
+```bash
+cilium upgrade --version 1.20.4 --reuse-values --set encryption.enabled=true --set encryption.type=wireguard
+```
+
+**Result**
+
+```text
 ℹ️  Using Cilium version 1.20.4
 🔮 Auto-detected cluster name: cks-lima
 🔮 Auto-detected kube-proxy has been installed
 ⚠️  You maybe need to restart Cilium pods for configmap changes to take effect
-root@cks-lima:~# k -n kube-system rollout restart ds/cilium
+```
+
+**Command**
+
+```bash
+k -n kube-system rollout restart ds/cilium
+```
+
+**Result**
+
+```text
 daemonset.apps/cilium restarted
-root@cks-lima:~# k -n kube-system rollout status ds/cilium
+```
+
+**Command**
+
+```bash
+k -n kube-system rollout status ds/cilium
+```
+
+**Result**
+
+```text
 Waiting for daemon set "cilium" rollout to finish: 0 out of 1 new pods have been updated...
 Waiting for daemon set "cilium" rollout to finish: 0 out of 1 new pods have been updated...
 Waiting for daemon set "cilium" rollout to finish: 0 of 1 updated pods are available...
 daemon set "cilium" successfully rolled out
-root@cks-lima:~# cilium encrypt status
+```
+
+**Command**
+
+```bash
+cilium encrypt status
+```
+
+**Result**
+
+```text
 Encryption: Wireguard (1/1 nodes)
-root@cks-lima:~# ip link show cilium_wg0
+```
+
+**Command**
+
+```bash
+ip link show cilium_wg0
+```
+
+**Result**
+
+```text
 16: cilium_wg0: <POINTOPOINT,NOARP,UP,LOWER_UP> mtu 1405 qdisc noqueue state UNKNOWN mode DEFAULT group default 
     link/none 
 ```
@@ -346,8 +597,15 @@ The upgrade only changes the `cilium-config` ConfigMap, and the agents read it a
 
 </details>
 
-```console
-$ ./lab.sh task check 4.7.5
+**Command**
+
+```bash
+./lab.sh task check 4.7.5
+```
+
+**Result**
+
+```text
 == check task 4.7.5
   PASS  cilium-config has enable-wireguard: true
   PASS  cilium encrypt status reports Wireguard on every node
@@ -360,10 +618,27 @@ $ ./lab.sh task check 4.7.5
 
 **Time budget:** 7 minutes. **Host:** `cks-lima`.
 
-```console
-$ ./platform-engineering/practice/cluster/lima.sh start      # once, when the VM is off
+**Command**
+
+```bash
+./platform-engineering/practice/cluster/lima.sh start      # once, when the VM is off
+```
+
+**Result**
+
+```text
 cluster ready
-$ ./lab.sh task setup 4.7.6
+```
+
+**Command**
+
+```bash
+./lab.sh task setup 4.7.6
+```
+
+**Result**
+
+```text
 == setup task 4.7.6
 AppArmor parser error for /root/cks/cks-deny-write in profile /root/cks/cks-deny-write at line 6: syntax error, unexpected TOK_DENY, expecting TOK_ID or TOK_MODE or TOK_SET_VAR
 ```
@@ -391,12 +666,51 @@ profile cks-deny-write flags=(attach_disconnected) {
 
 Then load the profile the way the theory shows:
 
-```console
-root@cks-lima:~# apparmor_parser -Q /root/cks/cks-deny-write && echo parses
+**Command**
+
+```bash
+apparmor_parser -Q /root/cks/cks-deny-write && echo parses
+```
+
+**Result**
+
+```text
 parses
-root@cks-lima:~# cp /root/cks/cks-deny-write /etc/apparmor.d/
-root@cks-lima:~# apparmor_parser -r /etc/apparmor.d/cks-deny-write
-root@cks-lima:~# aa-status | grep cks-deny-write
+```
+
+**Command**
+
+```bash
+cp /root/cks/cks-deny-write /etc/apparmor.d/
+```
+
+**Result**
+
+```text
+No output.
+```
+
+**Command**
+
+```bash
+apparmor_parser -r /etc/apparmor.d/cks-deny-write
+```
+
+**Result**
+
+```text
+No output.
+```
+
+**Command**
+
+```bash
+aa-status | grep cks-deny-write
+```
+
+**Result**
+
+```text
    cks-deny-write
 ```
 
@@ -419,10 +733,27 @@ spec:
         localhostProfile: cks-deny-write
 ```
 
-```console
-root@cks-lima:~# k -n apparmor logs writer
+**Command**
+
+```bash
+k -n apparmor logs writer
+```
+
+**Result**
+
+```text
 sh: can't create /tmp/x: Permission denied
-root@cks-lima:~# k -n apparmor exec writer -- cat /proc/1/attr/current
+```
+
+**Command**
+
+```bash
+k -n apparmor exec writer -- cat /proc/1/attr/current
+```
+
+**Result**
+
+```text
 cks-deny-write (enforce)
 ```
 
@@ -430,8 +761,15 @@ In the test run, the log said `sh: can't create /tmp/x: Permission denied`, and 
 
 </details>
 
-```console
-$ ./lab.sh task check 4.7.6
+**Command**
+
+```bash
+./lab.sh task check 4.7.6
+```
+
+**Result**
+
+```text
 == check task 4.7.6
   PASS  the profile in /root/cks/cks-deny-write parses and still denies every write
   PASS  profile cks-deny-write is loaded in enforce mode
@@ -447,8 +785,15 @@ In the test run, every check failed before the solution.
 
 **Time budget:** 6 minutes. **Host:** `cks-lima`.
 
-```console
-$ ./lab.sh task setup 4.7.7
+**Command**
+
+```bash
+./lab.sh task setup 4.7.7
+```
+
+**Result**
+
+```text
 == setup task 4.7.7
 deployment.apps/web created
   web-6c48cbcc8b-87qfj CreateContainerError
@@ -464,15 +809,63 @@ The setup shows the Deployment's pod and its error, which in the test run were `
 
 The profile file exists, but nothing loaded it into the kernel, so load it and restart the Deployment:
 
-```console
-root@cks-lima:~# aa-status | grep cks-nginx || echo not loaded
+**Command**
+
+```bash
+aa-status | grep cks-nginx || echo not loaded
+```
+
+**Result**
+
+```text
 not loaded
-root@cks-lima:~# apparmor_parser -r /etc/apparmor.d/cks-nginx
-root@cks-lima:~# aa-status | grep cks-nginx
+```
+
+**Command**
+
+```bash
+apparmor_parser -r /etc/apparmor.d/cks-nginx
+```
+
+**Result**
+
+```text
+No output.
+```
+
+**Command**
+
+```bash
+aa-status | grep cks-nginx
+```
+
+**Result**
+
+```text
    cks-nginx
-root@cks-lima:~# k -n aa-web rollout restart deploy web
+```
+
+**Command**
+
+```bash
+k -n aa-web rollout restart deploy web
+```
+
+**Result**
+
+```text
 deployment.apps/web restarted
-root@cks-lima:~# k -n aa-web rollout status deploy web
+```
+
+**Command**
+
+```bash
+k -n aa-web rollout status deploy web
+```
+
+**Result**
+
+```text
 Waiting for deployment "web" rollout to finish: 1 old replicas are pending termination...
 Waiting for deployment "web" rollout to finish: 1 old replicas are pending termination...
 Waiting for deployment "web" rollout to finish: 1 old replicas are pending termination...
@@ -481,11 +874,28 @@ deployment "web" successfully rolled out
 
 The profile allows nginx everything except writes below `/usr/share/nginx/html`, so prove both sides:
 
-```console
-root@cks-lima:~# k -n aa-web exec deploy/web -- sh -c 'echo x > /usr/share/nginx/html/index.html'    # Permission denied
+**Command**
+
+```bash
+k -n aa-web exec deploy/web -- sh -c 'echo x > /usr/share/nginx/html/index.html'    # Permission denied
+```
+
+**Result**
+
+```text
 sh: can't create /usr/share/nginx/html/index.html: Permission denied
 command terminated with exit code 1
-root@cks-lima:~# k -n aa-web exec deploy/web -- wget -qO- http://127.0.0.1 | head -4                  # the nginx page
+```
+
+**Command**
+
+```bash
+k -n aa-web exec deploy/web -- wget -qO- http://127.0.0.1 | head -4                  # the nginx page
+```
+
+**Result**
+
+```text
 <!DOCTYPE html>
 <html>
 <head>
@@ -496,8 +906,15 @@ A process started with `kubectl exec` runs under the container's profile too, wh
 
 </details>
 
-```console
-$ ./lab.sh task check 4.7.7
+**Command**
+
+```bash
+./lab.sh task check 4.7.7
+```
+
+**Result**
+
+```text
 == check task 4.7.7
   PASS  profile cks-nginx is loaded in enforce mode
   PASS  Deployment web has a ready pod
@@ -510,8 +927,15 @@ $ ./lab.sh task check 4.7.7
 
 Every task here changes only the Lima VM, so one reset returns it to a fresh cluster with Cilium and without the profiles and modprobe rules. It took 3 minutes 27 seconds in the test run:
 
-```console
-$ ./platform-engineering/practice/cluster/lima.sh reset
+**Command**
+
+```bash
+./platform-engineering/practice/cluster/lima.sh reset
+```
+
+**Result**
+
+```text
 === wiping the cluster on cks-lima
 ...
 === 4/4 Cilium 1.20.4

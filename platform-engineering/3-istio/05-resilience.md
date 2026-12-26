@@ -62,8 +62,15 @@ Outlier detection, set with `outlierDetection`, watches each backend pod separat
 
 Turn on the waypoint's access log for this module. It's off by default because it writes one line for every request:
 
-```console
-$ cat platform-engineering/manifests/3.6-waypoint-access-logs.yaml
+**Command**
+
+```bash
+cat platform-engineering/manifests/3.6-waypoint-access-logs.yaml
+```
+
+**Result**
+
+```yaml
 # Turn on Envoy access logs for the waypoint only. Read them with:
 #   kubectl -n shop logs deploy/waypoint -f
 apiVersion: telemetry.istio.io/v1
@@ -79,8 +86,17 @@ spec:
   accessLogging:
     - providers:
         - name: envoy
+```
 
-$ kubectl apply -f platform-engineering/manifests/3.6-waypoint-access-logs.yaml
+**Command**
+
+```bash
+kubectl apply -f platform-engineering/manifests/3.6-waypoint-access-logs.yaml
+```
+
+**Result**
+
+```text
 telemetry.telemetry.istio.io/waypoint-access-logs created
 ```
 
@@ -88,8 +104,15 @@ telemetry.telemetry.istio.io/waypoint-access-logs created
 
 Keep a terminal open on it:
 
-```console
-$ kubectl -n shop logs deploy/waypoint -f | grep -v "Envoy proxy"
+**Command**
+
+```bash
+kubectl -n shop logs deploy/waypoint -f | grep -v "Envoy proxy"
+```
+
+**Result**
+
+```text
 2026-11-14T17:16:32.781303Z	info	FLAG: --concurrency="0"
 2026-11-14T17:16:32.781312Z	info	FLAG: --domain="shop.svc.cluster.local"
 2026-11-14T17:16:32.781314Z	info	FLAG: --help="false"
@@ -108,14 +131,39 @@ The command keeps following the log until you press Ctrl-C, and the lines above 
 
 ### 1. Timeout
 
-```console
-$ kubectl apply -f platform-engineering/manifests/3.5-timeout.yaml
+**Command**
+
+```bash
+kubectl apply -f platform-engineering/manifests/3.5-timeout.yaml
+```
+
+**Result**
+
+```text
 httproute.gateway.networking.k8s.io/backend-route configured
+```
 
-$ curl -s -o /dev/null -w "%{http_code} in %{time_total}s\n" "http://localhost:8080/api/slow?ms=300"
+**Command**
+
+```bash
+curl -s -o /dev/null -w "%{http_code} in %{time_total}s\n" "http://localhost:8080/api/slow?ms=300"
+```
+
+**Result**
+
+```text
 200 in 0.335305s
+```
 
-$ curl -s -w " %{http_code} in %{time_total}s\n" "http://localhost:8080/api/slow?ms=3000"
+**Command**
+
+```bash
+curl -s -w " %{http_code} in %{time_total}s\n" "http://localhost:8080/api/slow?ms=3000"
+```
+
+**Result**
+
+```text
 upstream request timeout 504 in 1.011170s
 ```
 
@@ -129,15 +177,40 @@ upstream request timeout 504 in 1.011170s
 
 ### 2. Fault injection
 
-```console
-$ kubectl -n shop delete httproute backend-route
-httproute.gateway.networking.k8s.io "backend-route" deleted
+**Command**
 
-$ kubectl apply -f manifests/scenarios/b-fault-injection.yaml
+```bash
+kubectl -n shop delete httproute backend-route
+```
+
+**Result**
+
+```text
+httproute.gateway.networking.k8s.io "backend-route" deleted
+```
+
+**Command**
+
+```bash
+kubectl apply -f manifests/scenarios/b-fault-injection.yaml
+```
+
+**Result**
+
+```text
 destinationrule.networking.istio.io/backend created
 virtualservice.networking.istio.io/backend created
+```
 
-$ ./scripts/traffic-test.sh 200 10
+**Command**
+
+```bash
+./scripts/traffic-test.sh 200 10
+```
+
+**Result**
+
+```text
 Sending 200 requests to http://localhost:8080/api/orders with concurrency 10
 
 Status codes
@@ -150,8 +223,17 @@ Backend versions
   unknown  15  (8%)
 
 Average latency 518 ms, slowest 594 ms
+```
 
-$ ./scripts/traffic-test.sh 40 5 /api/version
+**Command**
+
+```bash
+./scripts/traffic-test.sh 40 5 /api/version
+```
+
+**Result**
+
+```text
 Sending 40 requests to http://localhost:8080/api/version with concurrency 5
 
 Status codes
@@ -201,15 +283,31 @@ Third, the breaker never "opens" for a while as in the classic pattern. Envoy ch
 
 First, run without a breaker to see the baseline:
 
-```console
-$ ./platform-engineering/reset.sh
+**Command**
+
+```bash
+./platform-engineering/reset.sh
+```
+
+**Result**
+
+```text
 Removing course rules from the shop namespace
 Applying the baseline Istio config from manifests/istio
 Turning off the backend experiment settings
 Asking ArgoCD to sync istio-config from Git
 Done. Baseline: 100% of backend traffic to v1, no faults, no extra rules.
+```
 
-$ ./scripts/traffic-test.sh 200 50 "/api/slow?ms=300"
+**Command**
+
+```bash
+./scripts/traffic-test.sh 200 50 "/api/slow?ms=300"
+```
+
+**Result**
+
+```text
 Sending 200 requests to http://localhost:8080/api/slow?ms=300 with concurrency 50
 
 Status codes
@@ -225,13 +323,29 @@ Average latency 329 ms, slowest 456 ms
 
 Now run with a pool of 5 connections and 5 queued requests:
 
-```console
-$ kubectl apply -f manifests/scenarios/c-circuit-breaker.yaml
+**Command**
+
+```bash
+kubectl apply -f manifests/scenarios/c-circuit-breaker.yaml
+```
+
+**Result**
+
+```text
 destinationrule.networking.istio.io/backend created
 destinationrule.networking.istio.io/backend-v1 created
 destinationrule.networking.istio.io/backend-v2 created
+```
 
-$ ./scripts/traffic-test.sh 200 50 "/api/slow?ms=300"
+**Command**
+
+```bash
+./scripts/traffic-test.sh 200 50 "/api/slow?ms=300"
+```
+
+**Result**
+
+```text
 Sending 200 requests to http://localhost:8080/api/slow?ms=300 with concurrency 50
 
 Status codes
@@ -249,24 +363,58 @@ Average latency 197 ms, slowest 2094 ms
 
 ### 4. Rate limiting
 
-```console
-$ ./platform-engineering/reset.sh
+**Command**
+
+```bash
+./platform-engineering/reset.sh
+```
+
+**Result**
+
+```text
 Removing course rules from the shop namespace
 Applying the baseline Istio config from manifests/istio
 Turning off the backend experiment settings
 Asking ArgoCD to sync istio-config from Git
 Done. Baseline: 100% of backend traffic to v1, no faults, no extra rules.
+```
 
-$ kubectl -n shop set env deploy/backend-v1 deploy/backend-v2 RATE_LIMIT_RPS=20
+**Command**
+
+```bash
+kubectl -n shop set env deploy/backend-v1 deploy/backend-v2 RATE_LIMIT_RPS=20
+```
+
+**Result**
+
+```text
 deployment.apps/backend-v1 env updated
 deployment.apps/backend-v2 env updated
+```
 
-$ kubectl -n shop rollout status deploy/backend-v1
+**Command**
+
+```bash
+kubectl -n shop rollout status deploy/backend-v1
+```
+
+**Result**
+
+```text
 Waiting for deployment "backend-v1" rollout to finish: 1 old replicas are pending termination...
 Waiting for deployment "backend-v1" rollout to finish: 1 old replicas are pending termination...
 deployment "backend-v1" successfully rolled out
+```
 
-$ ./scripts/traffic-test.sh 400 40
+**Command**
+
+```bash
+./scripts/traffic-test.sh 400 40
+```
+
+**Result**
+
+```text
 Sending 400 requests to http://localhost:8080/api/orders with concurrency 40
 
 Status codes
@@ -323,8 +471,15 @@ Run each step again with `./platform-engineering/load.sh 120 <path> 10` in a sec
 
 ## Clean up
 
-```console
-$ ./platform-engineering/reset.sh
+**Command**
+
+```bash
+./platform-engineering/reset.sh
+```
+
+**Result**
+
+```text
 Removing course rules from the shop namespace
 Applying the baseline Istio config from manifests/istio
 Turning off the backend experiment settings

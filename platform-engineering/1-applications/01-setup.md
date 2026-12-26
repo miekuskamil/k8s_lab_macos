@@ -6,7 +6,7 @@
 
 **You need:** Docker, git and a browser. The toolbox brings kubectl, helm, k3d, kind and istioctl, so nothing else needs installing on your machine.
 
-The course runs on two clusters in one Docker engine, and every track uses one of them, so this module checks the lab, opens its web UIs and builds the practice cluster next to it. You end with both clusters healthy and know which one each track needs. It takes about 15 minutes.
+The course uses two clusters inside one Docker engine. This module checks the main lab, opens its web UIs, and prepares a separate practice cluster for timed tasks. At the end, both are ready and you know which tracks use each one. It takes about 15 minutes.
 
 ![How the lab fits together: your terminal and browser, the toolbox, the k3d lab and the practice cluster in one Docker engine, Ollama on your machine, and the VM for module 4.7](../../docs/diagrams/chapters/lab-map.svg)
 
@@ -14,15 +14,32 @@ The picture shows the two clusters side by side. The lab, `k8s-lab`, holds the s
 
 ## 1. Check the lab
 
-```console
-$ ./lab.sh start               # safe to run any time, repairs the cluster after a reboot
+**Command**
+
+```bash
+./lab.sh start               # safe to run any time, repairs the cluster after a reboot
+```
+
+**Result**
+
+```text
 Cluster k8s-lab is running and CoreDNS is healthy.
 kubectl context is k3d-k8s-lab
 Waiting for istio-cni and ztunnel
 Waiting for every pod to become Ready (up to 3 minutes)
 All pods are Ready. The shop is at http://localhost:8080. Run ./lab.sh ui for the other UIs.
 
-$ kubectl -n argocd get applications
+```
+
+**Command**
+
+```bash
+kubectl -n argocd get applications
+```
+
+**Result**
+
+```text
 NAME                    SYNC STATUS   HEALTH STATUS
 alloy                   Synced        Healthy
 cert-manager            Synced        Healthy
@@ -44,8 +61,15 @@ shop-base               Synced        Healthy
 
 Start the UIs in a spare terminal and leave it running, because Ctrl-C closes them:
 
-```console
-$ ./lab.sh ui
+**Command**
+
+```bash
+./lab.sh ui
+```
+
+**Result**
+
+```text
 ArgoCD      http://localhost:8081
 Grafana     http://localhost:3000
 Prometheus  http://localhost:9090
@@ -63,8 +87,15 @@ Port-forwards are running. Press Ctrl-C to stop.
 
 Tracks 1 and 4 run on the practice cluster. It takes about 3 minutes the first time, and running it again only checks that it is healthy:
 
-```console
-$ ./lab.sh practice up
+**Command**
+
+```bash
+./lab.sh practice up
+```
+
+**Result**
+
+```text
 ...
 practice-control-plane   Ready    control-plane   101m   v1.37.1   ...
 practice-worker          Ready    <none>          101m   v1.37.1   ...
@@ -76,8 +107,15 @@ Work on the control plane the way the exam does, from a shell on the node:
 
 The application modules of track 1 also build images and install charts, so add the application extras: podman and helm on the nodes, a local image registry, and metrics-server.
 
-```console
-$ ./platform-engineering/practice/app-extras/extras.sh
+**Command**
+
+```bash
+./platform-engineering/practice/app-extras/extras.sh
+```
+
+**Result**
+
+```text
 === 1/2 tools in the node image, and the registry container
 helm v4.3.1+gc0d08d0, podman version 5.4.2, kubectl-convert present
 {"repositories":[]}
@@ -96,11 +134,28 @@ practice-worker          142m         0%       461Mi           3%
 
 Every module of tracks 1 and 4 hands you timed tasks with an id of three numbers, track, module and task, so `1.2.3` is task 3 of module 1.2. A dry run shows the loop you repeat for each one. `setup` prepares the starting state and prints what the task starts from, and `check` scores it:
 
-```console
-$ ./lab.sh task setup 1.2.3
+**Command**
+
+```bash
+./lab.sh task setup 1.2.3
+```
+
+**Result**
+
+```text
 == setup task 1.2.3
 ...
-$ ./lab.sh task check 1.2.3
+```
+
+**Command**
+
+```bash
+./lab.sh task check 1.2.3
+```
+
+**Result**
+
+```text
 == check task 1.2.3
   FAIL  pod web has an init container prepare
   FAIL  pod web is Ready
@@ -110,13 +165,40 @@ $ ./lab.sh task check 1.2.3
 
 **What you should see.** Three `FAIL` lines, because nobody has solved the task yet. In a real attempt you now read the brief in [module 1.2](02-building-and-running-applications.md#task-3-an-init-container-prepares-the-content), solve it in `./lab.sh practice shell`, and check again. Here, let the reference solution do it:
 
-```console
-$ ./lab.sh task solve 1.2.3
+**Command**
+
+```bash
+./lab.sh task solve 1.2.3
+```
+
+**Result**
+
+```text
 == solve task 1.2.3
-root@practice-control-plane:~# k apply -f /opt/apps/1.3/web.yaml
+```
+
+**Command**
+
+```bash
+k apply -f /opt/apps/1.3/web.yaml
+```
+
+**Result**
+
+```text
 pod/web created
 ...
-$ ./lab.sh task check 1.2.3
+```
+
+**Command**
+
+```bash
+./lab.sh task check 1.2.3
+```
+
+**Result**
+
+```text
 == check task 1.2.3
   PASS  pod web has an init container prepare
   PASS  pod web is Ready

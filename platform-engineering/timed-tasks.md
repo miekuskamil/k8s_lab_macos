@@ -2,47 +2,47 @@
 
 > New to a term here? The [glossary](glossary.md) explains every term in the course, with the security terms under [the practice cluster and the security modules](glossary.md#the-practice-cluster-and-the-security-modules) and the application terms under [applications on Kubernetes](glossary.md#applications-on-kubernetes).
 
-Modules 1.2 to 1.6 and 4.1 to 4.7 teach in a different rhythm from the lab modules. Each one opens with course-style theory, concepts and diagrams, and then hands you short tasks on the [practice cluster](practice-cluster.md), each with a time budget, because fixing a known problem quickly from a terminal is a skill of its own. This page explains how a task works, where you type, an order through the modules, and the terminal habits that save the most time. Its appendix lists, topic by topic, where the lab modules already explain an idea that a timed task drills.
+Modules 1.2 to 1.6 and 4.1 to 4.7 follow a different rhythm from the lab modules. Each begins with course-style theory, concepts and diagrams, then gives you short, timed tasks on the [practice cluster](practice-cluster.md). The goal is to practise fixing a known problem quickly from a terminal. This page explains the task format, where to work, a suggested order through the modules, and terminal habits that can save time. The appendix maps each timed-task topic to the lab modules that already explain it.
 
 ## A task, step by step
 
-Every task has a title, a time budget and a host, then a short brief in a quote block, then the solution inside a folded `<details>` block. The task id joins the module number and the task number, so task 3 of module 4.1 is `4.1.3`, and `./lab.sh task list` prints all 115 ids. The guide's [Practice cluster and timed tasks](../README.md#practice-cluster-and-timed-tasks) section walks through one task: `setup` seeds the starting state, `check` prints PASS or FAIL for each thing the task asks, and `solve` applies the reference solution.
+Each task has a title, time budget and host, followed by a short brief in a quote block. Its solution is inside a folded `<details>` block. The task ID combines the module number and task number: task 3 in module 4.1 is `4.1.3`. Run `./lab.sh task list` to see all 115 IDs. The [Practice cluster and timed tasks](../README.md#practice-cluster-and-timed-tasks) section of the guide walks through a task: `setup` creates its starting state, `check` prints PASS or FAIL for each requirement, and `solve` applies the reference solution.
 
-Read the brief, start a timer, and solve the task on the node the brief names. Open the solution only when the time runs out, and run the check either way. Every setup starts its namespace from scratch, so you repeat a task by running its setup again.
+Read the brief, start a timer, and work on the node it names. Open the solution only when time is up, then run the check whether or not you needed the solution. Each setup starts the task's namespace from scratch, so run setup again whenever you want to repeat it.
 
-The six timed practice exams work the same way for a whole exam, through `./lab.sh exam`. Exams 1 to 3 cover the application modules and sit at the end of [track 1](../README.md#1-applications), and exams 4 to 6 cover the security modules and sit at the end of [track 4](../README.md#4-cluster-security). Each gives you 2 hours for 16 or 17 tasks worth 100 points, and `score` prints the minutes since `setup` and flags a run over 120. Two forms go beyond the guide: `./lab.sh exam score 4 3 9` scores only tasks 3 and 9, and `./lab.sh exam solve 4 9` applies the reference solution of task 9 alone.
+The six timed practice exams use the same format across a full exam, run with `./lab.sh exam`. Exams 1 to 3 cover application modules and appear at the end of [track 1](../README.md#1-applications); exams 4 to 6 cover security modules and appear at the end of [track 4](../README.md#4-cluster-security). Each exam gives you 2 hours to complete 16 or 17 tasks worth 100 points. `score` reports the minutes elapsed since `setup` and flags runs longer than 120 minutes. You can also score selected tasks with `./lab.sh exam score 4 3 9`, which scores tasks 3 and 9, or apply one task's reference solution with `./lab.sh exam solve 4 9`.
 
-In the test run on the live clusters, every task's check failed after its setup and passed after its reference solution, and each practice exam scored 0 on a fresh setup and 100 after its reference solution. The run on 21 November 2026 repeated all six exams from a fresh clone with only Docker, git and Lima on the PATH, with the resets from the guide between them. Exam 2 scored 94 at first, because the reference LimitRange of task 6 filled the quota and the rolling restart waited for room, and after a fix to its defaults it scored 100 like the other five. A whole exam cycle of setup, score, solve and score took between 3 and 14 minutes.
+Testing on the live clusters confirmed that every task check failed after setup and passed after applying its reference solution. Each practice exam scored 0 on a fresh setup and 100 after its reference solutions. On 21 November 2026, all six exams were repeated from a fresh clone with only Docker, git and Lima on the PATH, using the documented resets between exams. Exam 2 initially scored 94: the reference LimitRange in task 6 filled the quota, leaving no room for the rolling restart. After its defaults were fixed, the exam scored 100, like the other five. A full setup, score, solve and score cycle took between 3 and 14 minutes.
 
 ## Where you type
 
-Every command except the `./lab.sh` commands and the scripts they call runs on a node, in a root shell. `./lab.sh practice shell` opens that shell on the control plane, and `./lab.sh practice shell worker` opens it on the worker, already as root and with the `k` alias set. `./platform-engineering/practice/cluster/lima.sh shell` opens a root shell on the Lima VM that [module 4.7](../README.md#the-vm-for-the-kernel-tasks) needs. On OrbStack machines or your own VMs the same command works too, because `./lab.sh` follows the platform setting that the [practice cluster page](practice-cluster.md#other-platforms-orbstack-machines-and-your-own-vms) describes.
+Unless a command starts with `./lab.sh` or is a script it calls, run it on a node in a root shell. `./lab.sh practice shell` opens a root shell on the control plane; `./lab.sh practice shell worker` opens one on the worker. Both shells have the `k` alias set. `./platform-engineering/practice/cluster/lima.sh shell` opens a root shell on the Lima VM required by [module 4.7](../README.md#the-vm-for-the-kernel-tasks). The same command works with OrbStack machines or your own VMs because `./lab.sh` uses the platform setting described on the [practice cluster page](practice-cluster.md#other-platforms-orbstack-machines-and-your-own-vms).
 
-The tasks need no repo files on the nodes, because each setup writes what its task needs onto the node itself. The application tasks keep their files under `/opt/apps` on `practice-control-plane`, the way many teams keep a task's files under a folder like `/opt/course`.
+Tasks don't require repo files on the nodes: each setup writes the files it needs directly onto the node. Application-task files live under `/opt/apps` on `practice-control-plane`, much like teams might keep task files under a directory such as `/opt/course`.
 
-The command blocks are terminal transcripts, where each prompt line holds a command and the lines under it hold the real output of the test run. The prompt says where to type: `$` is your Mac, in the repo folder, while `root@practice-control-plane:~#`, `root@practice-worker:~#` and `root@cks-lima:~#` are root shells on the nodes. A line with only `...` marks output the transcript leaves out, and pod names, IP addresses, container IDs, ages, digests and keys differ on your run.
+When a task guide includes a shell transcript, bold **Command** and **Result** labels separate the copyable command from its output. The prompt shows where to type: `$` means your Mac, in the repo folder; `root@practice-control-plane:~#`, `root@practice-worker:~#` and `root@cks-lima:~#` mean root shells on those nodes. A line containing only `...` indicates omitted output. Pod names, IP addresses, container IDs, ages, digests and keys will differ in your run.
 
 ## An order through the modules
 
-The application modules 1.2 to 1.6 take about three weeks at an hour a day:
+Plan on about three weeks for application modules 1.2 to 1.6 if you study for an hour a day:
 
 1. Build the cluster and the extras, as steps 1 and 2 of the guide's [practice cluster section](../README.md#practice-cluster-and-timed-tasks) show.
-2. Work through modules 1.2 to 1.6 in order. Module 1.2 teaches pods and workloads that every later task builds on, and module 1.6 assumes the Services of module 1.4's debugging task. For each module, read the theory, then do each task against its time budget.
+2. Work through modules 1.2 to 1.6 in order. Later tasks build on the pods and workloads introduced in module 1.2; module 1.6 also assumes you know the Services from module 1.4's debugging task. Read each module's theory, then attempt its tasks within their time budgets.
 3. Reset between modules with the command from the guide's reset table.
-4. Repeat the tasks you needed the solution for, a few days later, until each one fits its budget.
+4. A few days later, repeat any task for which you needed the solution. Keep practising until you can finish within its time budget.
 5. Take practice exams 1, 2 and 3 in order, each after a reset and with its 2-hour clock, and review every lost point before the next one. 80 points or more on exam 3 inside the time leaves a safe margin.
 
-The security modules 4.1 to 4.7 take about four weeks at an hour a day:
+Plan on about four weeks for security modules 4.1 to 4.7 at an hour a day:
 
 1. Build both clusters: the practice cluster from the guide's [practice cluster section](../README.md#practice-cluster-and-timed-tasks), and the Lima VM from [the VM for module 4.7](../README.md#the-vm-for-the-kernel-tasks).
-2. Work through modules 4.1 to 4.6 in order, and take each task of module 4.7 after the module it comes from. Module 4.2 teaches the static pod repairs that every later API server edit relies on, and module 4.6 builds on audit logging and Falco basics from its own first tasks.
+2. Work through modules 4.1 to 4.6 in order. Do each module 4.7 task after the module it relates to. Module 4.2 teaches the static pod repairs used in later API server tasks; module 4.6 builds on the audit-logging and Falco basics introduced in its first tasks.
 3. Reset between modules with the commands from the guide's reset table, because some tasks change the API server, upgrade the cluster or load kernel profiles.
-4. Repeat the tasks you needed the solution for, a few days later, until each one fits its budget.
+4. After a few days, repeat any task for which you needed the solution. Practise until you can complete it within its time budget.
 5. Take practice exams 4, 5 and 6 in order, each on freshly reset clusters and with its 2-hour clock. Leave a few days between them, and aim for 80 points or more on exam 6 inside the time.
 
 ## Which modules cover each exam domain
 
-These modules cover the curricula of the Certified Kubernetes Application Developer (CKAD) and the Certified Kubernetes Security Specialist (CKS) exams for Kubernetes v1.37, as read in November 2026. Both exams last 2 hours with 15 to 20 tasks on live clusters. The CKAD has no prerequisite and passes at 66%, and the CKS asks for a passed CKA first. The browser in both exams opens the Kubernetes docs, so practise finding an example on kubernetes.io quickly.
+This map aligns the modules with the Certified Kubernetes Application Developer (CKAD) and Certified Kubernetes Security Specialist (CKS) curricula for Kubernetes v1.37, as read in November 2026. Both exams run for 2 hours and contain 15 to 20 tasks on live clusters. CKAD has no prerequisite and requires 66% to pass. CKS requires you to pass CKA first. Both exam browsers provide access to the Kubernetes documentation, so practise finding examples quickly on kubernetes.io.
 
 | Exam domain (weight) | Modules |
 |---|---|
@@ -62,7 +62,7 @@ These modules cover the curricula of the Certified Kubernetes Application Develo
 
 ## Working fast at the terminal
 
-Speed decides these tasks more than any single topic, because 16 tasks in 120 minutes leave about 7 minutes each, reading included. The practice cluster's `/etc/bash.bashrc` already sets the `k` alias with completion and the variable `do`, which turns any imperative command into a YAML generator: `export do="--dry-run=client -o yaml"`. So `k create deploy web --image=nginx:1.27-alpine $do > web.yaml` writes a complete Deployment that you then edit, which is faster and safer than typing YAML from memory. The imperative commands below cover most objects the tasks ask for:
+Time management matters: an exam's 16 tasks in 120 minutes allow about 7 minutes per task, including reading. On the practice cluster, `/etc/bash.bashrc` sets up the `k` alias with completion and defines `do` as `export do="--dry-run=client -o yaml"`. Add `$do` to an imperative command to generate YAML. For example, `k create deploy web --image=nginx:1.27-alpine $do > web.yaml` writes a Deployment that you can edit, rather than typing the YAML from memory. This is often faster and less error-prone. The commands below cover many of the objects used in the tasks:
 
 | Object | Command that writes it |
 |---|---|
@@ -76,17 +76,26 @@ Speed decides these tasks more than any single topic, because 16 tasks in 120 mi
 | ResourceQuota | `k create quota NAME --hard=pods=5,requests.cpu=1` |
 | Token | `k create token SA --duration=1h` |
 
-A few edits never need YAML at all, because `kubectl` changes the field directly: `k set image deploy/web nginx=nginx:1.28-alpine`, `k set env deploy/web KEY=V`, `k set resources deploy/web --requests=cpu=100m`, `k set serviceaccount deploy web SA`, `k scale`, `k label` and `k annotate`.
+Some changes don't require editing YAML because `kubectl` can update the field directly. Examples include `k set image deploy/web nginx=nginx:1.28-alpine`, `k set env deploy/web KEY=V`, `k set resources deploy/web --requests=cpu=100m`, `k set serviceaccount deploy web SA`, `k scale`, `k label` and `k annotate`.
 
-When you forget where a field goes, `k explain` answers from the cluster's own API schema: `k explain pod.spec.containers.livenessProbe` describes one field, and `k explain deploy.spec --recursive | less` shows the whole tree. `k api-resources` lists every resource with its short name and API group, which settles the right `apiVersion` for a manifest.
+If you aren't sure where a field belongs, use `k explain` to query the cluster's API schema. `k explain pod.spec.containers.livenessProbe` describes one field; `k explain deploy.spec --recursive | less` shows the full tree. `k api-resources` lists resources, their short names and their API groups, helping you choose the correct `apiVersion` for a manifest.
 
-The security tasks edit static pods, and three habits keep those edits safe. Back up a static pod manifest before you edit it with `cp /etc/kubernetes/manifests/kube-apiserver.yaml /root/`, and keep the copy outside the manifests folder, because the kubelet starts every file in that folder. After an API server edit, wait for it to come back with `watch crictl ps`, then `k get nodes`. When it doesn't come back, read `/var/log/pods/kube-system_kube-apiserver-*/kube-apiserver/*.log` or `crictl logs`.
+Security tasks often involve editing static pods. These habits reduce the risk of a bad edit:
 
-Three more habits pay off in every task. Read the task's namespace and host twice, because a perfect answer in the wrong namespace scores zero. Set the namespace once per task with `k config set-context --current --namespace=NS` when a task has many commands. And delete a pod you are about to recreate with `k delete pod NAME --force --grace-period=0`, which skips the 30-second wait that [module 1.2](1-applications/02-building-and-running-applications.md#task-2-change-a-dockerfile-and-roll-the-new-image-out) measured for a `sh` process. A `~/.vimrc` with `set expandtab tabstop=2 shiftwidth=2` keeps `vim` from writing tabs into YAML, which `kubectl` refuses.
+- Before changing a static pod manifest, back it up with `cp /etc/kubernetes/manifests/kube-apiserver.yaml /root/`. Keep the backup outside the manifests folder; the kubelet starts every file in that directory.
+- After editing the API server manifest, wait for the API server to return by watching `watch crictl ps`, then check with `k get nodes`.
+- If it doesn't return, inspect `/var/log/pods/kube-system_kube-apiserver-*/kube-apiserver/*.log` or run `crictl logs`.
+
+These habits also help across tasks:
+
+- Check the task's namespace and host carefully; a correct solution in the wrong namespace earns no points.
+- When a task has many commands, set its namespace once with `k config set-context --current --namespace=NS`.
+- Before recreating a pod, use `k delete pod NAME --force --grace-period=0` to avoid the 30-second wait measured in [module 1.2](1-applications/02-building-and-running-applications.md#task-2-change-a-dockerfile-and-roll-the-new-image-out) for a `sh` process.
+- Set `~/.vimrc` to `set expandtab tabstop=2 shiftwidth=2` so `vim` doesn't insert tabs into YAML, which `kubectl` rejects.
 
 ## Appendix: where the lab modules explain each topic
 
-The tables list every topic the timed tasks drill. The middle column says where a lab module already explains the idea, so read that part first when it exists, and the right column says where you practise it against the clock.
+These tables cover the topics practised by timed tasks. When the middle column points to a lab module, read that explanation first; the right column identifies where to practise the topic against the clock.
 
 ### Application modules
 
@@ -122,7 +131,7 @@ The tables list every topic the timed tasks drill. The middle column says where 
 | Provide and troubleshoot access to applications via services | a request through kube-proxy in [module 3.15](3-istio/15-life-of-a-request.md) | [module 1.6, tasks 1, 2, 3 and 10](1-applications/06-services-and-networking.md#task-1-a-clusterip-service); [module 1.4, task 8](1-applications/04-observing-and-debugging-applications.md#task-8-a-client-that-never-reaches-its-backend) |
 | Use Ingress rules to expose applications | the Gateway API instead of Ingress in [module 3.10](3-istio/10-edge-tls.md) | [module 1.6, tasks 4 and 5](1-applications/06-services-and-networking.md#task-4-an-ingress-with-two-paths) |
 
-The application modules cover Ingress and leave the Gateway API to the lab modules, which use it from module 3.4 on.
+The application modules cover Ingress. The lab modules instead use the Gateway API, starting in module 3.4.
 
 ### Security modules
 
@@ -161,4 +170,4 @@ The application modules cover Ingress and leave the Gateway API to the lab modul
 | Ensure immutability of containers at runtime | nothing | [module 4.6, tasks 3 and 13](4-security/06-runtime-security-and-auditing.md#task-3-make-a-container-immutable) |
 | Use Kubernetes audit logs to monitor access | nothing | [module 4.6, tasks 1, 10 and 11](4-security/06-runtime-security-and-auditing.md#task-1-turn-on-audit-logging) |
 
-Two things stay untested on this setup. Cilium's WireGuard runs on one node, so no packet crosses the tunnel, and cosign signatures need a registry you push to, so the modules cover them in theory only.
+Two things aren't exercised in this setup. Cilium's WireGuard runs on a single node, so no packet traverses the tunnel. Testing cosign signatures requires a registry you can push to, so the modules cover signatures in theory only.

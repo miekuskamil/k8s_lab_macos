@@ -4,11 +4,11 @@
 
 **Before this module:** [module 4.1](01-setting-up-a-secure-cluster.md), and the practice cluster at v1.37.1, so run `./lab.sh practice reset` after module 4.1. This module changes the three gates every API request passes, which the first concept below recaps.
 
-Every attack on a cluster ends at the API server, because nothing changes the cluster's state any other way. A stolen service account token, a forgotten anonymous binding or a known bug in an old version all turn into API calls that change something. This module shrinks what each caller may do, repairs a control plane that a bad edit broke, and keeps the API server patched. It has 12 tasks and takes about 2 hours.
+Changes to a cluster's stored state go through the API server. A stolen service-account token, a forgotten anonymous binding or a bug in an old version can all be used to send API requests. This module limits what each caller may do, repairs control-plane settings after a bad edit, and keeps the API server patched. It has 12 tasks and takes about 2 hours.
 
 ## The module in one table
 
-Every request to the API server passes the same gates, and this module changes each of them, so the tasks map onto the gates like this:
+Every API request passes the same gates. The tasks in this module change or test each gate:
 
 | Gate or job | Tasks |
 |---|---|
@@ -17,15 +17,15 @@ Every request to the API server passes the same gates, and this module changes e
 | Admission, and a control plane that runs at all | 9, 10, 11 |
 | A patched API server | 4 |
 
-The sections below follow one request through the gates, and then look at the identities that pods carry, the static pods that run the control plane, and the upgrades that keep it patched.
+First, follow one request through those gates. Then look at pod identities, control-plane static pods and the upgrades that keep the API server patched.
 
 ## Concept: one request, six steps
 
-The API server is the only door into the cluster's state. kubectl, controllers, kubelets and your own pods all go through it, and nothing writes to etcd any other way, which means every security control for the API sits somewhere on the path of a single request.
+The API server is the entry point for changes to cluster state. `kubectl`, controllers, kubelets and pods all send requests through it; they do not write directly to etcd. Each API security control therefore checks the same request at a different point in its path.
 
 ![A request passes authentication, authorization, mutating admission, schema validation and validating admission before the API server writes it to etcd](../../docs/diagrams/chapters/cks-api-chain.svg)
 
-A request that changes something passes six steps, always in this order:
+A request that changes cluster state passes through six steps, in this order:
 
 1. **Authentication** finds out who the caller is. It fails with `401 Unauthorized`.
 2. **Authorization** decides whether that caller may do this verb on this resource. It fails with `403 Forbidden`.
@@ -34,11 +34,11 @@ A request that changes something passes six steps, always in this order:
 5. **Validating admission** accepts or refuses the final object, but never changes it.
 6. The API server writes the object to etcd and answers the client.
 
-An airport works the same way. Passport control checks who you are, the boarding pass decides whether you may board this flight, and security screening looks inside your bag and may take something out before you board. A read such as `get` or `list` skips the admission steps, because it changes nothing that screening would need to inspect.
+Think of the request as a passenger at an airport. Passport control checks who they are. A boarding pass decides whether they may take this flight. Security checks their bag and may remove an item. A `get` or `list` request skips admission because it does not change an object.
 
 ### Step 1: authentication
 
-Kubernetes has no user database, so a "user" is simply whatever name a trusted credential carries. The API server tries each configured method in turn, and the first one that recognizes the credential decides who the caller is:
+Kubernetes has no user database. A caller's identity comes from a trusted credential. The API server checks the configured authentication methods, and the one that recognizes the credential identifies the caller:
 
 | Method | What the caller shows | Typical caller |
 |---|---|---|
@@ -47,25 +47,25 @@ Kubernetes has no user database, so a "user" is simply whatever name a trusted c
 | OIDC token | a token from a company identity provider | people in a company with single sign-on |
 | Webhook | any token, checked by an outside service | special setups |
 
-When a request carries no credential at all and **anonymous authentication** is on, the API server names the caller `system:anonymous` in the group `system:unauthenticated`. A request with a wrong credential never becomes anonymous, because the API server answers it with `401` at once.
+When a request has no credential and **anonymous authentication** is enabled, the API server calls the requester `system:anonymous` and puts it in the `system:unauthenticated` group. A bad credential does not become anonymous; the server immediately returns `401`.
 
-kubeadm leaves anonymous authentication on, because its health probes call `/livez`, `/readyz` and the startup endpoint without credentials. Out of the box, RBAC lets anonymous callers read only those health and version endpoints, but one careless ClusterRoleBinding to `system:anonymous` opens the cluster to everybody who reaches port 6443.
+kubeadm keeps anonymous authentication on because its health checks call `/livez`, `/readyz` and the startup endpoint without credentials. By default, RBAC lets anonymous callers read only those health and version endpoints. But a ClusterRoleBinding to `system:anonymous` can give anyone reaching port 6443 more access.
 
-Turning anonymous access off completely breaks the cluster, and it breaks it slowly, which makes the cause hard to spot. The test run measured the sequence:
+Turning anonymous access off completely breaks the cluster, but not at once. That delay can make the cause hard to find. In the test run, this happened:
 
 1. The kubelet restarts the API server, and the new process starts serving within seconds.
 2. The startup probe keeps failing with `HTTP probe failed with statuscode: 401`, so the pod stays `Ready: False`.
 3. After 24 failures, 10 seconds apart, the kubelet kills the API server. In the test run, that took 4 minutes, and the loop repeats forever.
 
-The **AuthenticationConfiguration** file solves this by keeping anonymous access only for named paths, such as the health endpoints, and refusing it everywhere else. The API server reads the file from the `--authentication-config` flag. A shop works the same way when anyone reads the opening hours on the door but nobody walks in without a badge.
+An **AuthenticationConfiguration** file allows anonymous access only on named paths, such as health checks, and refuses it elsewhere. The API server reads this file from the `--authentication-config` flag. This is like letting anyone read a shop's opening hours, while requiring a badge to enter.
 
-**What this stops.** A narrow anonymous rule stops a forgotten binding to `system:anonymous` from turning into a public read of the whole cluster. In the test run, the setup's binding gave an anonymous caller `200` on a list of pods, and after the fix the same request got `401`.
+**What this stops.** Limiting anonymous access prevents a forgotten binding for `system:anonymous` from opening the cluster to public reads. In the test run, the setup binding let an anonymous caller list pods with `200`; after the fix, the same request returned `401`.
 
-**Exam traps.** Never set `--anonymous-auth` together with an `anonymous` block in the file, because the API server then exits at once with `--anonymous-auth flag cannot be set when anonymous field is configured in authentication configuration file`. The file also lives on the node, so the API server pod needs a `hostPath` volume and a mount for its folder.
+**Exam traps.** Do not set `--anonymous-auth` together with an `anonymous` block in the file. The API server exits with `--anonymous-auth flag cannot be set when anonymous field is configured in authentication configuration file`. The configuration file is on the node, so the API server pod also needs a `hostPath` volume and a mount for the directory.
 
 ### Step 2: authorization
 
-Once the API server knows who is calling, authorization takes the user, the groups, the verb, the resource and the namespace, and returns a verdict. The `--authorization-mode` flag lists **authorizers** in order, and each one answers allow, deny or "no opinion":
+Once the API server identifies the caller, **authorization** checks the user, groups, verb, resource and namespace, then returns a decision. The `--authorization-mode` flag lists **authorizers** in order. Each can allow, deny or give "no opinion":
 
 | Authorizer | What it decides |
 |---|---|
@@ -76,31 +76,31 @@ Once the API server knows who is calling, authorization takes the user, the grou
 | `AlwaysAllow` | says yes to everything |
 | `AlwaysDeny` | says no to everything, for tests |
 
-The first authorizer with an opinion decides, and when every authorizer says "no opinion" the answer is `403`. kubeadm sets `Node,RBAC`. RBAC never says "deny", because it either finds a rule that allows the request or has no opinion, so in practice a request passes when some rule allows it and fails otherwise.
+The first authorizer with an opinion decides. If all say "no opinion", the server returns `403`. kubeadm sets `Node,RBAC`. RBAC does not return an explicit deny: it either finds an allowing rule or has no opinion. In practice, a request succeeds when a rule allows it and otherwise fails.
 
-`AlwaysAllow` has an opinion on everything, and the opinion is yes, so every authenticated caller does anything. Task 12 finds it on the practice cluster, where the setup printed `may the default ServiceAccount list every Secret? yes`.
+`AlwaysAllow` answers yes to every request, so every authenticated caller can do anything. Task 12 finds this setting on the practice cluster. The setup reports `may the default ServiceAccount list every Secret? yes`.
 
-**What this stops.** Authorization stops an authenticated caller from doing more than its job. A stolen CI token that may only update one Deployment stays a stolen CI token, not a stolen cluster.
+**What this stops.** Authorization limits what an authenticated caller can do. If a stolen CI token can update only one Deployment, it cannot be used to take over the whole cluster.
 
-**Exam traps.** Under `AlwaysAllow` alone, the API server turns anonymous access off by itself. In the test run, an anonymous request got `401`, kubeadm's health probes got `401` too, the pod stayed `0/1`, and the kubelet restarted the API server after its 24 failed probes. So `AlwaysAllow` shows up as a restart loop as well as an open door.
+**Exam traps.** With only `AlwaysAllow`, the API server turns anonymous access off by itself. In the test run, both an anonymous request and kubeadm's health probes received `401`. The pod stayed `0/1`, and the kubelet restarted the API server after 24 failed probes. So `AlwaysAllow` can appear as a restart loop as well as an open door.
 
 ### Steps 3 to 5: admission
 
-Authorization looks only at the request's verb, resource and name, and never inside the object. A user who may create pods therefore creates a privileged pod with the node's root folder mounted, and RBAC has nothing to say about it. **Admission control** closes that gap, and an **admission controller** is a piece of code that sees the full object after authorization and before storage.
+Authorization checks the request's verb, resource and name, but not the object being submitted. A user allowed to create pods could therefore request a privileged pod with the node's root folder mounted. RBAC does not inspect those fields. **Admission control** checks the object itself. An **admission controller** is code that examines it after authorization and before it is stored.
 
-Admission runs in two phases with a schema check between them, so that the final checks see the final object:
+Admission has two phases, with schema validation between them. The validating phase therefore sees the final object:
 
 1. Mutating controllers run first. They change the object: set a default ServiceAccount, add a toleration, inject a sidecar.
 2. Schema validation checks the result.
 3. Validating controllers run last. They accept or refuse, and never change anything. Because they run after every mutation, they judge exactly what etcd will store.
 
-Kubernetes compiles some admission controllers into the API server, and `--enable-admission-plugins` turns them on. kubeadm adds `NodeRestriction`, and Kubernetes turns on a default set that includes `ServiceAccount` and `PodSecurity`. Others live outside the API server as **admission webhooks**, which means the API server sends the object to an HTTPS service and waits for its verdict. Kyverno works this way, and so does the back end behind the ImagePolicyWebhook of [module 4.5](05-supply-chain-security.md#concept-admission-the-clusters-front-door), and the course's [module 2.7](../2-observability/07-kyverno-policy-as-code.md#concept-where-kyverno-sits) shows one in action. A ValidatingAdmissionPolicy is a third kind, a rule written in the CEL expression language that the API server runs itself, with no webhook to call.
+Some admission controllers are built into the API server and enabled with `--enable-admission-plugins`. kubeadm enables `NodeRestriction`, and Kubernetes enables defaults such as `ServiceAccount` and `PodSecurity`. Other checks run in **admission webhooks**: the API server sends the object to an HTTPS service and waits for its decision. Kyverno works this way. So does the service behind the ImagePolicyWebhook in [module 4.5](05-supply-chain-security.md#concept-admission-the-clusters-front-door); [module 2.7](../2-observability/07-kyverno-policy-as-code.md#concept-where-kyverno-sits) shows Kyverno in action. A third option is ValidatingAdmissionPolicy, a rule written in CEL that the API server runs itself without a webhook.
 
-**What this stops.** Admission stops dangerous objects that a caller may legally create, such as privileged pods, images from unknown registries or objects without required labels, because it is the only gate that reads the object itself.
+**What this stops.** Admission can reject objects that a caller is otherwise allowed to create, such as privileged pods, images from unknown registries or objects without required labels. It is the gate that inspects the object itself.
 
 ## Concept: RBAC, the permission model
 
-**RBAC** (role-based access control) answers one question for the authorization step: may this subject do this verb on this resource? A subject is a user, a group or a ServiceAccount, and RBAC builds its answers from four objects:
+**RBAC** (role-based access control) answers the authorization question: may this subject use this verb on this resource? A subject can be a user, group or ServiceAccount. RBAC uses four object types to define the answer:
 
 | Object | Scope | Job |
 |---|---|---|
@@ -109,7 +109,7 @@ Kubernetes compiles some admission controllers into the API server, and `--enabl
 | RoleBinding | one namespace | hands a Role or a ClusterRole to subjects, inside that namespace |
 | ClusterRoleBinding | the whole cluster | hands a ClusterRole to subjects, everywhere |
 
-Permissions only add, and no rule ever takes a right away. A RoleBinding that points to a ClusterRole grants that role's rules only inside the binding's namespace, which lets one `pod-reader` ClusterRole serve fifty namespaces without fifty copies.
+RBAC rules only add permissions; they do not take them away. A RoleBinding can refer to a ClusterRole, but grants its permissions only in the RoleBinding's namespace. One `pod-reader` ClusterRole can therefore be reused in fifty namespaces instead of copied fifty times.
 
 A rule has three parts, and each part narrows the grant further:
 
@@ -119,29 +119,46 @@ A rule has three parts, and each part narrows the grant further:
 | `resources` | `pods` | `*`, which includes Secrets |
 | `resourceNames` | `report-key` | missing, which means every object of that kind |
 
-Three verbs deserve their own warning, because each one leads to every other right. `escalate` lets a subject write a Role with rights it doesn't hold itself, `bind` lets it bind roles it doesn't hold, and `impersonate` lets it act as another user. RBAC refuses role edits that grant more than the editor holds unless the editor has `escalate` or `bind`, which makes those two verbs keys to the whole cluster.
+Three verbs need special care. `escalate` lets a subject create a Role with permissions it does not have. `bind` lets it assign roles it does not hold. `impersonate` lets it act as another user. RBAC blocks Role changes that grant more power than the editor has, unless the editor has `escalate` or `bind`. Those two verbs can therefore open access to the whole cluster.
 
-**What this stops.** Narrow RBAC stops a compromised workload or a leaked credential from reading Secrets, creating privileged pods or deleting namespaces it never needed.
+**What this stops.** Narrow RBAC limits damage from a compromised workload or leaked credential. It can stop a caller from reading Secrets, creating privileged pods or deleting namespaces that it does not need to manage.
 
-**Exam traps.** `list` on Secrets returns their contents and not only their names, so "may list secrets" means "may read every secret". `resourceNames` covers `get`, `update` and `delete` on the named object, but it never covers `create`, and it covers neither a plain `list` nor `watch`, because those requests name no single object. In task 1, the setup's Role failed three of seven checks, among them listing Secrets.
+**Exam traps.** `list` on Secrets returns their contents, not just their names. So "may list Secrets" means "may read every Secret". `resourceNames` can limit `get`, `update` and `delete` to a named object, but it cannot limit `create`, `list` or `watch`; those requests do not name one object. In task 1, the setup Role failed three of seven checks, including the Secret-list check.
 
 ### Aggregated ClusterRoles
 
-Some ClusterRoles collect their rules from other ClusterRoles instead of holding their own. Such a role has an `aggregationRule` with a label selector and an empty rule list, and a controller in the controller manager finds every ClusterRole with a matching label and copies their rules in. The built-in `admin`, `edit` and `view` roles work this way, so a ClusterRole labelled `rbac.authorization.k8s.io/aggregate-to-view: "true"` adds its rules to `view`. That is how a CRD installer gives every viewer read access to its new resource without touching `view` itself.
+Some ClusterRoles gather rules from other ClusterRoles instead of storing their own rules directly. They have an `aggregationRule` with a label selector and an empty rule list. A controller in the controller manager finds ClusterRoles with matching labels and copies their rules into the aggregated role. The built-in `admin`, `edit` and `view` roles use this approach. For example, a ClusterRole labelled `rbac.authorization.k8s.io/aggregate-to-view: "true"` adds its rules to `view`. A CRD installer can then give viewers read access to a new resource without editing `view`.
 
-That design has two consequences that the exam tests:
+This has two important effects:
 
 1. To extend an aggregated role, create a new labelled ClusterRole. A rule written straight into the aggregated role disappears, because the controller overwrites the list.
 2. A permission leaks through the label. An over-broad rule in any labelled role reaches everybody bound to the aggregated role. To take it away, fix the source role.
 
 ### Finding out who may do what
 
-When you investigate a permission, you want to know what a caller may do without logging in as that caller. `kubectl auth can-i` gives exactly that answer, because it asks the API server's own authorizers on the caller's behalf. Two forms help in an investigation:
+To investigate permissions, you often need to check what a caller can do without logging in as that caller. `kubectl auth can-i` asks the API server's authorizers on their behalf. These two forms are useful:
 
-```console
-root@practice-control-plane:~# k auth can-i get secrets -n kube-system --as=system:serviceaccount:apps:cleaner   # one verb, one caller
+**Command**
+
+```bash
+k auth can-i get secrets -n kube-system --as=system:serviceaccount:apps:cleaner   # one verb, one caller
+```
+
+**Result**
+
+```text
 yes
-root@practice-control-plane:~# k auth can-i --list -n apps --as=system:serviceaccount:apps:viewer                 # everything one caller may do
+```
+
+**Command**
+
+```bash
+k auth can-i --list -n apps --as=system:serviceaccount:apps:viewer                 # everything one caller may do
+```
+
+**Result**
+
+```text
 Resources                                       Non-Resource URLs                      Resource Names   Verbs
 selfsubjectreviews.authentication.k8s.io        []                                     []               [create]
 selfsubjectaccessreviews.authorization.k8s.io   []                                     []               [create]
@@ -152,25 +169,25 @@ clustertrustbundles.certificates.k8s.io         []                              
 ...
 ```
 
-`--list` prints a table of resources, resource names, non-resource URLs and verbs, built from every Role and ClusterRole that applies in the namespace you name. It doesn't say which binding grants a right, so search the bindings for the subject next: `k get rolebinding,clusterrolebinding -A -o wide | grep apps/cleaner`. In task 6, the culprit was a ClusterRoleBinding named `log-cleanup`, a harmless name for a role that may get, list and delete every Secret in the cluster.
+`--list` shows resources, resource names, non-resource URLs and verbs from the Roles and ClusterRoles that apply in the selected namespace. It does not show which binding grants each permission. Search the bindings for the subject next: `k get rolebinding,clusterrolebinding -A -o wide | grep apps/cleaner`. In task 6, a ClusterRoleBinding named `log-cleanup` granted `get`, `list` and `delete` on every Secret in the cluster.
 
 ## Concept: the identity every pod carries
 
-Every pod runs as a **service account**, an identity for software instead of a person. Unless told otherwise, the kubelet mounts a token for that account into `/var/run/secrets/kubernetes.io/serviceaccount/`, so even an application that never calls the Kubernetes API carries a key to it. An attacker who gets a shell in the pod picks up that key and calls the API with the account's rights.
+Every pod runs under a **ServiceAccount**, an identity for software rather than a person. Unless configured otherwise, the kubelet mounts its token at `/var/run/secrets/kubernetes.io/serviceaccount/`. Even an application that never uses the Kubernetes API carries a credential for it. If an attacker gets a shell in the pod, they can use that token and the account's permissions.
 
 ### How tokens evolved
 
-Kubernetes has issued service account tokens in two ways over the years, and both still appear in the exam, so you need to recognise each one.
+Kubernetes has issued ServiceAccount tokens in two ways. Both can appear in the exam:
 
-The old way was the **legacy token**. A controller created a Secret of type `kubernetes.io/service-account-token` for every ServiceAccount, and pods mounted that Secret. The token had no audience and no expiry, so anybody who read the Secret once, from etcd, a backup or a `kubectl get secret -o yaml`, held a key that worked forever.
+The older method used a **legacy token**. A controller created a Secret of type `kubernetes.io/service-account-token` for each ServiceAccount, and pods mounted it. The token had no audience or expiry. Anyone who found it in etcd, a backup or `kubectl get secret -o yaml` could keep using it.
 
-The new way is the **bound token**, issued by the **TokenRequest API**. The API server mints a token on demand, signs it, and writes three limits into it:
+The newer method uses a **bound token**, issued by the **TokenRequest API**. The API server creates and signs the token when requested, and includes three limits:
 
 1. An **audience**: the service that should accept the token. The Kubernetes API server accepts only tokens whose audience is its own.
 2. An **expiry**: a time after which the token stops working.
 3. A **binding** to one pod: when somebody deletes the pod, the token stops working too, even before it expires.
 
-Since 1.22, every pod gets a bound token through a **projected volume**, a volume that the kubelet fills with a fresh token and renews before the token expires. The kubelet renews it once it is older than 80 percent of its lifetime, or older than 24 hours. Kubernetes stopped creating legacy token Secrets by itself in 1.24, and since 1.30 a controller labels, invalidates and finally deletes legacy tokens that nobody used for a year.
+Since 1.22, each pod gets a bound token through a **projected volume**. The kubelet fills this volume with a fresh token and renews it before it expires. It renews the token after it reaches 80 percent of its lifetime or 24 hours old. Kubernetes stopped automatically creating legacy token Secrets in 1.24. Since 1.30, a controller labels, invalidates and eventually deletes legacy tokens that have not been used for a year.
 
 `kubectl create token <sa> --audience=vault --duration=2h` asks for a bound token by hand. A pod asks for an extra token, for another audience, with a `serviceAccountToken` source in a projected volume:
 
@@ -197,11 +214,11 @@ The audience protects you from a replay, which means reusing a stolen token agai
 
 ## Concept: static pods and control plane repair
 
-A kubeadm cluster runs its own control plane as pods, which raises a puzzle: pods need the API server, and the API server is itself a pod. **Static pods** solve it, because a static pod is a pod that the kubelet starts from a YAML file on its own disk, with no API server involved.
+A kubeadm cluster runs the control plane as pods, including the API server. But pods normally need the API server to be created. **Static pods** solve this problem: the kubelet starts them from YAML files on the node, without asking the API server.
 
 ![You edit a manifest, the kubelet reads the folder and asks containerd to start the container, the container writes logs to /var/log/pods, and you read them with crictl](../../docs/diagrams/chapters/cks-static-pod-loop.svg)
 
-An edit to a static pod travels through a loop of six steps, and the repair tools follow the same loop:
+When you edit a static pod manifest, the change follows these steps. The repair tools use the same path:
 
 1. You edit a file in `/etc/kubernetes/manifests`, for example `kube-apiserver.yaml`.
 2. The kubelet watches that folder and notices the change.
@@ -210,31 +227,31 @@ An edit to a static pod travels through a loop of six steps, and the repair tool
 5. The container writes its output to `/var/log/pods/`.
 6. You read that output with `crictl`, a command-line tool that talks to the container runtime directly.
 
-The kubelet also creates a **mirror pod** in the API server for each static pod, so `kubectl get pods -n kube-system` shows it. The mirror is only a reflection of the file, which means deleting it with `kubectl` leaves the container running and `kubectl edit` on it changes nothing. To stop a static pod, move its file out of the folder, and to restart it without a change, move the file out and back.
+The kubelet also creates a **mirror pod** in the API server for each static pod, so `kubectl get pods -n kube-system` can show it. The mirror only reflects the file on the node. Deleting the mirror with `kubectl` leaves the container running, and editing it with `kubectl` changes nothing. To stop a static pod, move its manifest out of the folder. To restart it without changing settings, move the file out and then back.
 
-This design explains how control plane repair works. When the API server is down, `kubectl` fails as well, so every tool comes from the node itself:
+This design also explains how to repair the control plane. If the API server is down, `kubectl` cannot help. Use tools available on the node:
 
 1. `crictl ps -a --name kube-apiserver` lists the containers, the exited ones too. A container that keeps exiting points to a bad flag or a missing file.
 2. `crictl logs <container id>` prints that container's last words. They name the problem almost every time.
 3. `/var/log/pods/kube-system_kube-apiserver-practice-control-plane_<uid>/kube-apiserver/` holds the same logs as files, which survive the container's removal.
 4. `journalctl -u kubelet` shows what the kubelet thinks: a manifest it fails to parse never becomes a container, and only the kubelet's log mentions it.
 
-The test run met each case. A misspelled admission plugin made the API server exit with `enable-admission-plugins plugin "AlwaysPullImage" is unknown`, a wrong certificate path made etcd exit with `open /etc/kubernetes/pki/etcd/server.cert: no such file or directory`, and a misspelled flag made the controller manager exit with `unknown flag: --cluster-signing-keyfile`. When etcd is down, the API server fails as well, and its log says `dial tcp 127.0.0.1:2379: connect: connection refused`. So always fix the lowest broken layer first: etcd, then the API server, then the scheduler and controller manager.
+The test run showed each failure. A misspelled admission plugin made the API server exit with `enable-admission-plugins plugin "AlwaysPullImage" is unknown`. A wrong certificate path made etcd exit with `open /etc/kubernetes/pki/etcd/server.cert: no such file or directory`. A misspelled flag made the controller manager exit with `unknown flag: --cluster-signing-keyfile`. When etcd is down, the API server also fails; its log says `dial tcp 127.0.0.1:2379: connect: connection refused`. Repair the lowest failed layer first: etcd, then the API server, then the scheduler and controller manager.
 
-A broken scheduler or controller manager hides better, because `kubectl` keeps working and only the symptoms give it away:
+A broken scheduler or controller manager is harder to spot because `kubectl` still works. Look for these symptoms:
 
 | Component down | What you notice |
 |---|---|
 | kube-scheduler | new pods stay `Pending` with no events |
 | kube-controller-manager | a new Deployment gets no ReplicaSet, so no pods appear at all |
 
-**Exam traps.** Back up a manifest outside the folder, never as `kube-apiserver.yaml.bak` inside it, because the kubelet reads every file there. A new flag that names a file needs a `volumeMount` and a `hostPath` volume as well, or the API server exits with "no such file". Give the kubelet up to a minute after each change, because in the test run the API server answered again within a minute of a manifest change.
+**Exam traps.** Keep manifest backups outside `/etc/kubernetes/manifests`. The kubelet reads every file in that folder, including a backup such as `kube-apiserver.yaml.bak`. If a new flag refers to a file, also add a `volumeMount` and `hostPath` volume. Otherwise the API server exits with "no such file". After a change, give the kubelet up to a minute to restart the static pod. In the test run, the API server answered again within a minute.
 
 ## Concept: upgrades and version skew
 
-A known security bug in the API server gets a CVE number, a fix and a public write-up. From that day on, attackers know exactly what to try against clusters that didn't upgrade, which makes keeping up with patch releases a security control rather than housekeeping.
+A security bug in the API server may get a CVE number, a fix and a public description. Once that information is available, attackers know what to try against clusters that have not upgraded. Keeping up with patch releases is therefore a security control, not just maintenance.
 
-Each Kubernetes minor release, such as 1.37, gets patches for about 14 months. A patch release such as 1.37.2 fixes bugs and security holes without changing APIs, so patch upgrades are cheap and urgent. Minor upgrades go one minor at a time, from 1.36 to 1.37, and never from 1.35 straight to 1.37.
+Each Kubernetes minor release, such as 1.37, gets patches for about 14 months. A patch release such as 1.37.2 fixes bugs and security issues without changing APIs, so these upgrades are usually small but important. Upgrade minor versions one at a time, such as from 1.36 to 1.37, not from 1.35 directly to 1.37.
 
 During an upgrade the components run different versions for a while, and the **version skew** rules say how far apart they may drift:
 
@@ -244,9 +261,9 @@ During an upgrade the components run different versions for a while, and the **v
 | kubelet, kube-proxy | the same, or up to three minors older. Never newer |
 | kubectl | one minor older, the same, or one minor newer |
 
-Those rules allow a newer API server with older kubelets but never the other way round, which is why kubeadm upgrades the control plane first.
+These rules allow a newer API server to work with older kubelets, but not the reverse. That is why kubeadm upgrades the control plane first.
 
-kubeadm then upgrades one node at a time, in the same order on each node:
+kubeadm upgrades one node at a time. Follow the same order on each node:
 
 1. Upgrade the `kubeadm` package.
 2. Run `kubeadm upgrade apply` on the first control plane node, or `kubeadm upgrade node` on every other node. `kubeadm upgrade plan` shows the target versions first.
@@ -254,41 +271,48 @@ kubeadm then upgrades one node at a time, in the same order on each node:
 4. Upgrade the `kubelet` and `kubectl` packages and restart the kubelet.
 5. Uncordon the node, so it accepts pods again.
 
-`kubeadm upgrade apply` rewrites every static pod manifest and renews the control plane certificates. Before a minor upgrade, also point the package source at the new minor's repository on `pkgs.k8s.io`, because each minor has its own.
+`kubeadm upgrade apply` rewrites every static pod manifest and renews the control-plane certificates. Before a minor upgrade, update the package source to the new minor's repository on `pkgs.k8s.io`; each minor has its own repository.
 
-**What this stops.** Patching stops attacks that use published bugs, which are the cheapest attacks there are, because the attacker only follows a public write-up.
+**What this stops.** Patching removes known vulnerabilities that attackers could exploit by following public instructions.
 
-**Exam traps.** The test run found the biggest trap of this module. `kubeadm upgrade apply` rewrites every static pod manifest from the cluster's stored kubeadm configuration, so flags you added by hand disappear. After the upgrade, `--profiling=false` from module 4.1 and `--authentication-config` from task 3 were gone, and an anonymous request for pods got `403` again instead of `401`. To make a flag survive upgrades, add it to the `kubeadm-config` ConfigMap in `kube-system` under `apiServer.extraArgs`, with `extraVolumes` for any file it reads. Keep the packages on hold with `apt-mark hold` as well, so that a routine `apt-get upgrade` never moves the kubelet past the API server.
+**Exam traps.** `kubeadm upgrade apply` rebuilds static pod manifests from the stored kubeadm configuration, so it removes flags added by hand. In the test run, the upgrade removed `--profiling=false` from module 4.1 and `--authentication-config` from task 3. An anonymous request to list pods then returned `403` instead of `401`. To keep a flag through upgrades, put it in the `kubeadm-config` ConfigMap in `kube-system`, under `apiServer.extraArgs`. Add `extraVolumes` for any file the flag uses. Keep packages on hold with `apt-mark hold` so a routine `apt-get upgrade` does not move the kubelet ahead of the API server.
 
 ## The bigger picture: the API is the cluster
 
-Every attack on a cluster ends at the API server. A stolen token, a forgotten anonymous binding, a pod that may create privileged pods, or a known bug in an old version all turn into API calls that change something, and the gates in this module give defenders four separate chances to stop such a call:
+Requests that change cluster state pass through the API server. A stolen token, an anonymous binding, permission to create privileged pods or a known bug can all be used through API requests. The gates in this module give defenders four chances to stop them:
 
 1. Authentication rejects credentials that are fake, expired or minted for another audience.
 2. Authorization rejects callers who hold a real credential with too little right.
 3. Admission rejects objects that are dangerous even for a caller with the right.
 4. Patching removes bugs that would skip all three.
 
-Real platform teams rarely hand out client certificates to people, because a certificate stays valid after its owner leaves. They connect the API server to the company's identity provider with OIDC, so a person who leaves the company loses access the same day. They give each workload its own ServiceAccount with a narrow Role, review RBAC with tools that list who may read Secrets, and upgrade on a schedule with the flags stored in the kubeadm configuration rather than in the manifests.
+Platform teams rarely give people client certificates because those certificates remain valid after someone leaves the company. Instead, they connect the API server to the company's identity provider with OIDC, so access can end when the person leaves. They give each workload its own ServiceAccount and a narrow Role, review who can read Secrets, and upgrade on a schedule. They also store control-plane flags in kubeadm configuration instead of editing manifests by hand.
 
 ## Why this way
 
-**Why does Kubernetes have no user database?** Companies already have one. Kubernetes trusts certificates and tokens from the systems that manage people and only stores what those people may do, because a user database inside every cluster would drift out of date the day somebody leaves.
+**Why does Kubernetes have no user database?** Companies already manage their users. Kubernetes trusts credentials from those systems and stores what each identity may do. A separate user database in every cluster could become outdated when someone leaves.
 
-**Why does RBAC have no deny rule?** An allow-only model gives one simple answer to "why may this caller do this?", which is the rule that allows it. Deny rules create order problems, where the outcome depends on which rule wins, so Kubernetes keeps deny decisions for admission and for authorizer webhooks.
+**Why does RBAC have no deny rule?** With allow-only rules, the answer to "why may this caller do this?" is the rule that allows it. Deny rules can make the result depend on which rule takes priority. Kubernetes handles denials through admission and authorizer webhooks instead.
 
-**Why does admission run after authorization?** Admission reads the whole object, which costs more than reading the verb and resource. Running it only for callers who may make the request saves that work and keeps strangers from probing admission webhooks.
+**Why does admission run after authorization?** Admission checks the full object, which takes more work than checking the verb and resource. Running it only after authorization avoids that work for callers who cannot make the request and limits access to admission webhooks.
 
-**Why do static pods exist at all?** Something has to start the API server before there is an API server. The kubelet already knows how to run pods, so kubeadm hands it files instead of objects, and the price is that the files on the node, not the API, hold the truth about the control plane.
+**Why do static pods exist?** The API server must start before Kubernetes can create pods through the API. The kubelet can start pods without the API server, so kubeadm gives it files instead of API objects. The trade-off is that the node's files, not the API, define the control plane.
 
-**Why bound tokens instead of a better Secret?** A Secret is a stored value, and stored values leak through backups, logs and over-broad RBAC. The API server mints a bound token for one pod and one audience, and the token expires on its own, so a leak has a short life.
+**Why use bound tokens instead of a better Secret?** Stored Secrets can leak through backups, logs or broad RBAC permissions. The API server creates a bound token for one pod and one audience. It expires automatically, so a stolen token has a shorter useful life.
 
 ## Task 1: Trim an over-broad Role
 
 **Time budget:** 6 minutes. **Host:** `practice-control-plane`.
 
-```console
-$ ./lab.sh task setup 4.2.1
+**Command**
+
+```bash
+./lab.sh task setup 4.2.1
+```
+
+**Result**
+
+```text
 == setup task 4.2.1
 serviceaccount/reporter created
 secret/report-key created
@@ -305,21 +329,55 @@ rolebinding.rbac.authorization.k8s.io/reporter-binding created
 <details>
 <summary>Solution</summary>
 
-`kubectl create role ... --dry-run=client -o yaml | kubectl replace -f -` rewrites the existing Role in one line, so you never open an editor:
+`kubectl create role ... --dry-run=client -o yaml | kubectl replace -f -` creates YAML and sends it straight to `kubectl replace`. This updates the Role without opening an editor:
 
-```console
-root@practice-control-plane:~# k -n finance create role reporter-role --verb=get,list,watch --resource=pods $do | k replace -f -
+**Command**
+
+```bash
+k -n finance create role reporter-role --verb=get,list,watch --resource=pods $do | k replace -f -
+```
+
+**Result**
+
+```text
 role.rbac.authorization.k8s.io/reporter-role replaced
-root@practice-control-plane:~# k -n finance create role secret-reader --verb=get --resource=secrets --resource-name=report-key
+```
+
+**Command**
+
+```bash
+k -n finance create role secret-reader --verb=get --resource=secrets --resource-name=report-key
+```
+
+**Result**
+
+```text
 role.rbac.authorization.k8s.io/secret-reader created
-root@practice-control-plane:~# k -n finance create rolebinding secret-reader --role=secret-reader --serviceaccount=finance:reporter
+```
+
+**Command**
+
+```bash
+k -n finance create rolebinding secret-reader --role=secret-reader --serviceaccount=finance:reporter
+```
+
+**Result**
+
+```text
 rolebinding.rbac.authorization.k8s.io/secret-reader created
 ```
 
-Then ask the API server, as the account, whether each right is now present or gone:
+Then ask the API server what this account can still do:
 
-```console
-root@practice-control-plane:~# for q in "list pods" "delete pods" "get secret/report-key" "get secret/db-password" "list secrets"; do
+**Command**
+
+```bash
+for q in "list pods" "delete pods" "get secret/report-key" "get secret/db-password" "list secrets"; do
+```
+
+**Result**
+
+```text
   echo "$q: $(k auth can-i $q --as=system:serviceaccount:finance:reporter -n finance)"
 done
 list pods: yes
@@ -329,12 +387,19 @@ get secret/db-password: no
 list secrets: no
 ```
 
-`list secrets` must say `no`, because with `--resource-name` the Role allows `get` on one Secret only, and a `list` request never matches a rule that names a single object.
+`list secrets` should return `no`. With `--resource-name`, the Role allows `get` on one Secret. A `list` request does not name one object, so it does not match that rule.
 
 </details>
 
-```console
-$ ./lab.sh task check 4.2.1
+**Command**
+
+```bash
+./lab.sh task check 4.2.1
+```
+
+**Result**
+
+```text
 == check task 4.2.1
   PASS  reporter lists pods
   PASS  reporter watches pods
@@ -352,8 +417,15 @@ In the test run, the setup's Role failed three of the seven checks, because it a
 
 **Time budget:** 5 minutes. **Host:** `practice-control-plane`.
 
-```console
-$ ./lab.sh task setup 4.2.2
+**Command**
+
+```bash
+./lab.sh task setup 4.2.2
+```
+
+**Result**
+
+```text
 == setup task 4.2.2
 deployment.apps/checkout created
 Waiting for deployment "checkout" rollout to finish: 0 of 1 updated replicas are available...
@@ -368,20 +440,77 @@ deployment "checkout" successfully rolled out
 <details>
 <summary>Solution</summary>
 
-```console
-root@practice-control-plane:~# k -n payments patch sa default -p '{"automountServiceAccountToken": false}'
+**Command**
+
+```bash
+k -n payments patch sa default -p '{"automountServiceAccountToken": false}'
+```
+
+**Result**
+
+```text
 serviceaccount/default patched
-root@practice-control-plane:~# k -n payments create sa checkout
+```
+
+**Command**
+
+```bash
+k -n payments create sa checkout
+```
+
+**Result**
+
+```text
 serviceaccount/checkout created
-root@practice-control-plane:~# k -n payments patch sa checkout -p '{"automountServiceAccountToken": false}'
+```
+
+**Command**
+
+```bash
+k -n payments patch sa checkout -p '{"automountServiceAccountToken": false}'
+```
+
+**Result**
+
+```text
 serviceaccount/checkout patched
-root@practice-control-plane:~# k -n payments set serviceaccount deploy checkout checkout
+```
+
+**Command**
+
+```bash
+k -n payments set serviceaccount deploy checkout checkout
+```
+
+**Result**
+
+```text
 deployment.apps/checkout serviceaccount updated
-root@practice-control-plane:~# k -n payments rollout status deploy checkout
+```
+
+**Command**
+
+```bash
+k -n payments rollout status deploy checkout
+```
+
+**Result**
+
+```text
 Waiting for deployment "checkout" rollout to finish: 1 old replicas are pending termination...
 Waiting for deployment "checkout" rollout to finish: 1 old replicas are pending termination...
 deployment "checkout" successfully rolled out
-root@practice-control-plane:~# k -n payments exec deploy/checkout -- ls /var/run/secrets/kubernetes.io/serviceaccount/
+```
+
+**Command**
+
+```bash
+k -n payments exec deploy/checkout -- ls /var/run/secrets/kubernetes.io/serviceaccount/
+```
+
+**Result**
+
+```text
 ls: /var/run/secrets/kubernetes.io/serviceaccount/: No such file or directory
 command terminated with exit code 1
 ```
@@ -390,8 +519,15 @@ command terminated with exit code 1
 
 </details>
 
-```console
-$ ./lab.sh task check 4.2.2
+**Command**
+
+```bash
+./lab.sh task check 4.2.2
+```
+
+**Result**
+
+```text
 == check task 4.2.2
   PASS  ServiceAccount default in payments has automountServiceAccountToken: false
   PASS  ServiceAccount checkout exists, also without automount
@@ -404,8 +540,15 @@ $ ./lab.sh task check 4.2.2
 
 **Time budget:** 8 minutes. **Host:** `practice-control-plane`.
 
-```console
-$ ./lab.sh task setup 4.2.3
+**Command**
+
+```bash
+./lab.sh task setup 4.2.3
+```
+
+**Result**
+
+```text
 == setup task 4.2.3
 clusterrolebinding.rbac.authorization.k8s.io/anonymous-view created
 anonymous list of pods: 200
@@ -424,18 +567,54 @@ The setup creates a binding and prints what an anonymous caller gets, which in t
 
 Start by finding and deleting the binding that opened the door:
 
-```console
-root@practice-control-plane:~# k get clusterrolebinding -o wide | grep system:anonymous
+**Command**
+
+```bash
+k get clusterrolebinding -o wide | grep system:anonymous
+```
+
+**Result**
+
+```text
 anonymous-view                                                          ClusterRole/view                                                                    1s      system:anonymous                                                                   
-root@practice-control-plane:~# k delete clusterrolebinding anonymous-view
+```
+
+**Command**
+
+```bash
+k delete clusterrolebinding anonymous-view
+```
+
+**Result**
+
+```text
 clusterrolebinding.rbac.authorization.k8s.io "anonymous-view" deleted
 ```
 
 Then write the configuration that keeps anonymous access for the health endpoints only:
 
-```console
-root@practice-control-plane:~# mkdir -p /etc/kubernetes/auth
-root@practice-control-plane:~# vim /etc/kubernetes/auth/auth-config.yaml
+**Command**
+
+```bash
+mkdir -p /etc/kubernetes/auth
+```
+
+**Result**
+
+```text
+No output.
+```
+
+**Command**
+
+```bash
+vim /etc/kubernetes/auth/auth-config.yaml
+```
+
+**Result**
+
+```text
+No output.
 ```
 
 The transcript leaves out the editor session.
@@ -474,14 +653,52 @@ Don't also set `--anonymous-auth`, because with both the API server exits at onc
 
 Wait for the API server to come back, then test with curl, which sends no credentials and so arrives as an anonymous caller:
 
-```console
-root@practice-control-plane:~# watch crictl ps --name kube-apiserver
+**Command**
+
+```bash
+watch crictl ps --name kube-apiserver
+```
+
+**Result**
+
+```text
 CONTAINER           IMAGE               CREATED             STATE               NAME                ATTEMPT             POD ID              POD                     NAMESPACE
 45dc14a403141       98d6e75e244ec       3 seconds ago       Running             kube-apiserver      0                   4bce357ebe11e       kube-apiserver-practice-control-plane   kube-system
-root@practice-control-plane:~# IP=$(hostname -I | cut -d' ' -f1)
-root@practice-control-plane:~# curl -sk -o /dev/null -w '%{http_code}\n' https://$IP:6443/api/v1/namespaces/default/pods   # 401
+```
+
+**Command**
+
+```bash
+IP=$(hostname -I | cut -d' ' -f1)
+```
+
+**Result**
+
+```text
+No output.
+```
+
+**Command**
+
+```bash
+curl -sk -o /dev/null -w '%{http_code}\n' https://$IP:6443/api/v1/namespaces/default/pods   # 401
+```
+
+**Result**
+
+```text
 401
-root@practice-control-plane:~# curl -sk -o /dev/null -w '%{http_code}\n' https://$IP:6443/livez                            # 200
+```
+
+**Command**
+
+```bash
+curl -sk -o /dev/null -w '%{http_code}\n' https://$IP:6443/livez                            # 200
+```
+
+**Result**
+
+```text
 200
 ```
 
@@ -491,8 +708,15 @@ In the test run, the API server answered again within a minute of the manifest c
 
 </details>
 
-```console
-$ ./lab.sh task check 4.2.3
+**Command**
+
+```bash
+./lab.sh task check 4.2.3
+```
+
+**Result**
+
+```text
 == check task 4.2.3
   PASS  ClusterRoleBinding anonymous-view is gone
   PASS  an anonymous request for pods gets 401
@@ -508,8 +732,15 @@ $ ./lab.sh task check 4.2.3
 
 **Time budget:** 12 minutes. **Hosts:** `practice-control-plane`, then `practice-worker`.
 
-```console
-$ ./lab.sh task setup 4.2.4     # prints the node versions; both must say v1.37.1
+**Command**
+
+```bash
+./lab.sh task setup 4.2.4     # prints the node versions; both must say v1.37.1
+```
+
+**Result**
+
+```text
 == setup task 4.2.4
 NAME     STATUS   ROLES           AGE     VERSION
 practice-control-plane   Ready    control-plane   2m12s   v1.37.1
@@ -524,10 +755,27 @@ practice-worker   Ready    <none>          77s     v1.37.1
 
 Start on `practice-control-plane`, which carries the control plane and therefore goes first:
 
-```console
-root@practice-control-plane:~# apt-mark unhold kubeadm
+**Command**
+
+```bash
+apt-mark unhold kubeadm
+```
+
+**Result**
+
+```text
 Canceled hold on kubeadm.
-root@practice-control-plane:~# apt-get update && apt-get install -y kubeadm=1.37.2-1.1
+```
+
+**Command**
+
+```bash
+apt-get update && apt-get install -y kubeadm=1.37.2-1.1
+```
+
+**Result**
+
+```text
 Hit:1 http://ports.ubuntu.com/ubuntu-ports noble InRelease
 Hit:2 http://ports.ubuntu.com/ubuntu-ports noble-updates InRelease
 Hit:4 http://ports.ubuntu.com/ubuntu-ports noble-security InRelease
@@ -540,9 +788,29 @@ The following packages will be upgraded:
 ...
 Unpacking kubeadm (1.37.2-1.1) over (1.37.1-1.1)…
 Setting up kubeadm (1.37.2-1.1)…
-root@practice-control-plane:~# apt-mark hold kubeadm
+```
+
+**Command**
+
+```bash
+apt-mark hold kubeadm
+```
+
+**Result**
+
+```text
 kubeadm set on hold.
-root@practice-control-plane:~# kubeadm upgrade plan v1.37.2
+```
+
+**Command**
+
+```bash
+kubeadm upgrade plan v1.37.2
+```
+
+**Result**
+
+```text
 ...
 [upgrade] Running cluster health checks
 [upgrade] Fetching available versions to upgrade to
@@ -570,7 +838,17 @@ You can now apply the upgrade by executing the following command:
 
 	kubeadm upgrade apply v1.37.2
 ...
-root@practice-control-plane:~# kubeadm upgrade apply v1.37.2 -y --ignore-preflight-errors=SystemVerification
+```
+
+**Command**
+
+```bash
+kubeadm upgrade apply v1.37.2 -y --ignore-preflight-errors=SystemVerification
+```
+
+**Result**
+
+```text
 [upgrade] Reading configuration from the "kubeadm-config" ConfigMap in namespace "kube-system"...
 [upgrade] Use 'kubeadm init phase upload-config kubeadm --config your-config-file' to re-upload it.
 ...
@@ -595,7 +873,17 @@ root@practice-control-plane:~# kubeadm upgrade apply v1.37.2 -y --ignore-preflig
 [upgrade] SUCCESS! A control plane node of your cluster was upgraded to "v1.37.2".
 ...
 [upgrade] Now please proceed with upgrading the rest of the nodes by following the right order.
-root@practice-control-plane:~# k drain practice-control-plane --ignore-daemonsets --delete-emptydir-data
+```
+
+**Command**
+
+```bash
+k drain practice-control-plane --ignore-daemonsets --delete-emptydir-data
+```
+
+**Result**
+
+```text
 node/practice-control-plane cordoned
 Warning: ignoring DaemonSet-managed Pods: kube-system/calico-node-j6xqr, kube-system/kube-proxy-qltk8
 evicting pod kube-system/coredns-559f6c778d-t5mx4
@@ -605,10 +893,30 @@ pod/calico-kube-controllers-7dd56c9f7-xl84h evicted
 pod/coredns-559f6c778d-t5mx4 evicted
 pod/coredns-559f6c778d-p78fz evicted
 node/practice-control-plane drained
-root@practice-control-plane:~# apt-mark unhold kubelet kubectl
+```
+
+**Command**
+
+```bash
+apt-mark unhold kubelet kubectl
+```
+
+**Result**
+
+```text
 Canceled hold on kubelet.
 Canceled hold on kubectl.
-root@practice-control-plane:~# apt-get install -y kubelet=1.37.2-1.1 kubectl=1.37.2-1.1
+```
+
+**Command**
+
+```bash
+apt-get install -y kubelet=1.37.2-1.1 kubectl=1.37.2-1.1
+```
+
+**Result**
+
+```text
 ...
 The following packages will be upgraded:
   kubectl kubelet
@@ -620,13 +928,54 @@ Unpacking kubectl (1.37.2-1.1) over (1.37.1-1.1)…
 Unpacking kubelet (1.37.2-1.1) over (1.37.1-1.1)…
 Setting up kubectl (1.37.2-1.1)…
 Setting up kubelet (1.37.2-1.1)…
-root@practice-control-plane:~# apt-mark hold kubelet kubectl
+```
+
+**Command**
+
+```bash
+apt-mark hold kubelet kubectl
+```
+
+**Result**
+
+```text
 kubelet set on hold.
 kubectl set on hold.
-root@practice-control-plane:~# systemctl daemon-reload && systemctl restart kubelet
-root@practice-control-plane:~# k uncordon practice-control-plane
+```
+
+**Command**
+
+```bash
+systemctl daemon-reload && systemctl restart kubelet
+```
+
+**Result**
+
+```text
+No output.
+```
+
+**Command**
+
+```bash
+k uncordon practice-control-plane
+```
+
+**Result**
+
+```text
 node/practice-control-plane uncordoned
-root@practice-control-plane:~# k drain practice-worker --ignore-daemonsets --delete-emptydir-data --force
+```
+
+**Command**
+
+```bash
+k drain practice-worker --ignore-daemonsets --delete-emptydir-data --force
+```
+
+**Result**
+
+```text
 node/practice-worker cordoned
 Warning: ignoring DaemonSet-managed Pods: kube-system/calico-node-hfg7l, kube-system/kube-proxy-l5p8f
 evicting pod kube-system/coredns-559f6c778d-sg722
@@ -642,12 +991,29 @@ node/practice-worker drained
 
 The flag `--ignore-preflight-errors=SystemVerification` matters on a Linux machine. kubeadm's preflight check reads the kernel's configuration, and a kind node there has neither `/proc/config.gz` nor `/boot`, so the check fails and stops the upgrade. The flag skips only that check, and on a real node you leave it out. `--force` lets the drain delete bare pods that no controller owns, such as the ones earlier tasks created. Then upgrade the worker on `practice-worker`:
 
-```console
-root@practice-worker:~# apt-mark unhold kubeadm kubelet kubectl
+**Command**
+
+```bash
+apt-mark unhold kubeadm kubelet kubectl
+```
+
+**Result**
+
+```text
 Canceled hold on kubeadm.
 Canceled hold on kubelet.
 Canceled hold on kubectl.
-root@practice-worker:~# apt-get update && apt-get install -y kubeadm=1.37.2-1.1
+```
+
+**Command**
+
+```bash
+apt-get update && apt-get install -y kubeadm=1.37.2-1.1
+```
+
+**Result**
+
+```text
 Hit:2 http://ports.ubuntu.com/ubuntu-ports noble InRelease
 Hit:4 http://ports.ubuntu.com/ubuntu-ports noble-updates InRelease
 Hit:1 https://d20hasrqv82i0q.cloudfront.net/packages/deb stable InRelease
@@ -663,7 +1029,17 @@ The following packages will be upgraded:
 ...
 Unpacking kubeadm (1.37.2-1.1) over (1.37.1-1.1)…
 Setting up kubeadm (1.37.2-1.1)…
-root@practice-worker:~# kubeadm upgrade node
+```
+
+**Command**
+
+```bash
+kubeadm upgrade node
+```
+
+**Result**
+
+```text
 [upgrade] Reading configuration from the "kubeadm-config" ConfigMap in namespace "kube-system"...
 [upgrade] Use 'kubeadm init phase upload-config kubeadm --config your-config-file' to re-upload it.
 [upgrade/preflight] Running pre-flight checks
@@ -671,7 +1047,17 @@ root@practice-worker:~# kubeadm upgrade node
 [upgrade/kubelet-config] The kubelet configuration for this node was successfully upgraded!
 [upgrade/addon] Skipping the addon/coredns phase. Not a control plane node.
 [upgrade/addon] Skipping the addon/kube-proxy phase. Not a control plane node.
-root@practice-worker:~# apt-get install -y kubelet=1.37.2-1.1 kubectl=1.37.2-1.1
+```
+
+**Command**
+
+```bash
+apt-get install -y kubelet=1.37.2-1.1 kubectl=1.37.2-1.1
+```
+
+**Result**
+
+```text
 ...
 The following packages were automatically installed and are no longer required:
 ...
@@ -685,11 +1071,32 @@ Unpacking kubectl (1.37.2-1.1) over (1.37.1-1.1)…
 Unpacking kubelet (1.37.2-1.1) over (1.37.1-1.1)…
 Setting up kubectl (1.37.2-1.1)…
 Setting up kubelet (1.37.2-1.1)…
-root@practice-worker:~# apt-mark hold kubeadm kubelet kubectl
+```
+
+**Command**
+
+```bash
+apt-mark hold kubeadm kubelet kubectl
+```
+
+**Result**
+
+```text
 kubeadm set on hold.
 kubelet set on hold.
 kubectl set on hold.
-root@practice-worker:~# systemctl daemon-reload && systemctl restart kubelet
+```
+
+**Command**
+
+```bash
+systemctl daemon-reload && systemctl restart kubelet
+```
+
+**Result**
+
+```text
+No output.
 ```
 
 Finally, back on `practice-control-plane`, run `k uncordon practice-worker` so the worker accepts pods again, then `k get nodes`.
@@ -698,8 +1105,15 @@ Finally, back on `practice-control-plane`, run `k uncordon practice-worker` so t
 
 </details>
 
-```console
-$ ./lab.sh task check 4.2.4
+**Command**
+
+```bash
+./lab.sh task check 4.2.4
+```
+
+**Result**
+
+```text
 == check task 4.2.4
   PASS  practice-control-plane kubelet reports v1.37.2
   PASS  practice-worker kubelet reports v1.37.2
@@ -713,8 +1127,15 @@ $ ./lab.sh task check 4.2.4
 
 **Time budget:** 6 minutes. **Host:** `practice-control-plane`.
 
-```console
-$ ./lab.sh task setup 4.2.5
+**Command**
+
+```bash
+./lab.sh task setup 4.2.5
+```
+
+**Result**
+
+```text
 == setup task 4.2.5
 serviceaccount/prom created
 clusterrole.rbac.authorization.k8s.io/monitoring-reader created
@@ -734,8 +1155,15 @@ clusterrolebinding.rbac.authorization.k8s.io/prom created
 
 Read how the aggregated role collects its rules, because the fix depends on where each rule comes from:
 
-```console
-root@practice-control-plane:~# k get clusterrole monitoring-reader -o yaml | grep -A4 aggregationRule
+**Command**
+
+```bash
+k get clusterrole monitoring-reader -o yaml | grep -A4 aggregationRule
+```
+
+**Result**
+
+```text
 aggregationRule:
   clusterRoleSelectors:
   - matchLabels:
@@ -747,17 +1175,56 @@ apiVersion: rbac.authorization.k8s.io/v1
   name: monitoring-reader
   resourceVersion: "1633"
   uid: 40dad1a7-ffa0-464c-9b5f-462b77b5ec68
-root@practice-control-plane:~# k get clusterrole -l rbac.cks.io/aggregate-to-monitoring=true
+```
+
+**Command**
+
+```bash
+k get clusterrole -l rbac.cks.io/aggregate-to-monitoring=true
+```
+
+**Result**
+
+```text
 NAME              CREATED AT
 monitoring-pods   2026-11-14T23:38:49Z
 ```
 
 Create the new role with the same label, so the controller copies its rules into the aggregated role:
 
-```console
-root@practice-control-plane:~# k create clusterrole monitoring-endpoints --verb=get,list,watch --resource=endpoints,services $do > me.yaml
-root@practice-control-plane:~# vim me.yaml        # add the label under metadata
-root@practice-control-plane:~# k apply -f me.yaml
+**Command**
+
+```bash
+k create clusterrole monitoring-endpoints --verb=get,list,watch --resource=endpoints,services $do > me.yaml
+```
+
+**Result**
+
+```text
+No output.
+```
+
+**Command**
+
+```bash
+vim me.yaml        # add the label under metadata
+```
+
+**Result**
+
+```text
+No output.
+```
+
+**Command**
+
+```bash
+k apply -f me.yaml
+```
+
+**Result**
+
+```text
 clusterrole.rbac.authorization.k8s.io/monitoring-endpoints created
 ```
 
@@ -772,17 +1239,41 @@ metadata:
 
 The `pods/exec` rule comes from the labelled role `monitoring-pods`, so remove it there with `k edit clusterrole monitoring-pods`. Editing `monitoring-reader` instead would last only until the controller copies the rules again.
 
-```console
-root@practice-control-plane:~# k auth can-i list endpoints -A --as=system:serviceaccount:monitoring:prom      # yes
+**Command**
+
+```bash
+k auth can-i list endpoints -A --as=system:serviceaccount:monitoring:prom      # yes
+```
+
+**Result**
+
+```text
 yes
-root@practice-control-plane:~# k auth can-i create pods --subresource=exec -A --as=system:serviceaccount:monitoring:prom    # no
+```
+
+**Command**
+
+```bash
+k auth can-i create pods --subresource=exec -A --as=system:serviceaccount:monitoring:prom    # no
+```
+
+**Result**
+
+```text
 no
 ```
 
 </details>
 
-```console
-$ ./lab.sh task check 4.2.5
+**Command**
+
+```bash
+./lab.sh task check 4.2.5
+```
+
+**Result**
+
+```text
 == check task 4.2.5
   PASS  ClusterRole monitoring-endpoints carries the aggregation label
   PASS  prom lists endpoints in every namespace
@@ -799,8 +1290,15 @@ In the test run, the check failed four of six items before the solution.
 
 **Time budget:** 6 minutes. **Host:** `practice-control-plane`.
 
-```console
-$ ./lab.sh task setup 4.2.6
+**Command**
+
+```bash
+./lab.sh task setup 4.2.6
+```
+
+**Result**
+
+```text
 == setup task 4.2.6
 serviceaccount/builder created
 serviceaccount/deployer created
@@ -826,20 +1324,69 @@ clusterrolebinding.rbac.authorization.k8s.io/log-cleanup created
 
 Ask the API server once per account, because `can-i` answers for one caller at a time:
 
-```console
-root@practice-control-plane:~# for sa in builder deployer viewer cleaner; do
+**Command**
+
+```bash
+for sa in builder deployer viewer cleaner; do
+```
+
+**Result**
+
+```text
   echo "$sa: $(k auth can-i get secrets -n kube-system --as=system:serviceaccount:apps:$sa)"
 done
 builder: no
 deployer: no
 viewer: no
 cleaner: yes
-root@practice-control-plane:~# echo cleaner > /root/cks/secret-reader.txt
-root@practice-control-plane:~# k get rolebinding,clusterrolebinding -A -o wide | grep apps/cleaner
+```
+
+**Command**
+
+```bash
+echo cleaner > /root/cks/secret-reader.txt
+```
+
+**Result**
+
+```text
+No output.
+```
+
+**Command**
+
+```bash
+k get rolebinding,clusterrolebinding -A -o wide | grep apps/cleaner
+```
+
+**Result**
+
+```text
             clusterrolebinding.rbac.authorization.k8s.io/log-cleanup                                                             ClusterRole/log-cleanup                                                             1s                                                                                         apps/cleaner
-root@practice-control-plane:~# k delete clusterrolebinding log-cleanup
+```
+
+**Command**
+
+```bash
+k delete clusterrolebinding log-cleanup
+```
+
+**Result**
+
+```text
 clusterrolebinding.rbac.authorization.k8s.io "log-cleanup" deleted
-root@practice-control-plane:~# k auth can-i --list -n apps --as=system:serviceaccount:apps:viewer > /root/cks/viewer-perms.txt
+```
+
+**Command**
+
+```bash
+k auth can-i --list -n apps --as=system:serviceaccount:apps:viewer > /root/cks/viewer-perms.txt
+```
+
+**Result**
+
+```text
+No output.
 ```
 
 The right came from a ClusterRoleBinding named `log-cleanup`, a harmless name for a role that may get, list and delete every Secret in the cluster. In the test run, `viewer-perms.txt` held these lines among the default ones every account has:
@@ -852,8 +1399,15 @@ services                                        []                  []          
 
 </details>
 
-```console
-$ ./lab.sh task check 4.2.6
+**Command**
+
+```bash
+./lab.sh task check 4.2.6
+```
+
+**Result**
+
+```text
 == check task 4.2.6
   PASS  /root/cks/secret-reader.txt names cleaner
   PASS  cleaner may no longer read Secrets in kube-system
@@ -867,8 +1421,15 @@ $ ./lab.sh task check 4.2.6
 
 **Time budget:** 7 minutes. **Host:** `practice-control-plane`.
 
-```console
-$ ./lab.sh task setup 4.2.7
+**Command**
+
+```bash
+./lab.sh task setup 4.2.7
+```
+
+**Result**
+
+```text
 == setup task 4.2.7
 serviceaccount/vault-auth created
 ```
@@ -881,8 +1442,16 @@ serviceaccount/vault-auth created
 <details>
 <summary>Solution</summary>
 
-```console
-root@practice-control-plane:~# k -n vault-client create token vault-auth --audience=vault --duration=2h > /root/cks/vault-token.txt
+**Command**
+
+```bash
+k -n vault-client create token vault-auth --audience=vault --duration=2h > /root/cks/vault-token.txt
+```
+
+**Result**
+
+```text
+No output.
 ```
 
 The pod asks for its Vault token with a projected volume, as in the theory:
@@ -914,8 +1483,15 @@ spec:
 
 `automountServiceAccountToken: false` stops only the default token, so a projected `serviceAccountToken` that you spell out still arrives. To read a token's claims, decode its middle part, which is plain base64-encoded JSON:
 
-```console
-root@practice-control-plane:~# cut -d. -f2 /root/cks/vault-token.txt | tr '_-' '/+' | base64 -d 2>/dev/null; echo
+**Command**
+
+```bash
+cut -d. -f2 /root/cks/vault-token.txt | tr '_-' '/+' | base64 -d 2>/dev/null; echo
+```
+
+**Result**
+
+```text
 {"aud":["vault"],"exp":1794705542,"iat":1794698342,"iss":"https://kubernetes.default.svc.cluster.local","jti":"5f257a59-860e-4cae-be2f-d51fc14230a4","kubernetes.io":{"namespace":"vault-client","serviceaccount":{"name":"vault-auth","uid":"cc64eef3-41e6-43c0-a53f-b0daf18e0e8a"}},"nbf":1794698342,"sub":"system:serviceaccount:vault-client:vault-auth"}
 ```
 
@@ -923,8 +1499,15 @@ In the test run, the claims held `"aud":["vault"]`, and `exp` minus `iat` was ex
 
 </details>
 
-```console
-$ ./lab.sh task check 4.2.7
+**Command**
+
+```bash
+./lab.sh task check 4.2.7
+```
+
+**Result**
+
+```text
 == check task 4.2.7
   PASS  /root/cks/vault-token.txt is a token for vault-auth with audience vault, valid 2 hours
   PASS  pod client runs as vault-auth without the default token
@@ -936,8 +1519,15 @@ $ ./lab.sh task check 4.2.7
 
 **Time budget:** 4 minutes. **Host:** `practice-control-plane`.
 
-```console
-$ ./lab.sh task setup 4.2.8
+**Command**
+
+```bash
+./lab.sh task setup 4.2.8
+```
+
+**Result**
+
+```text
 == setup task 4.2.8
 serviceaccount/old-ci created
 secret/old-ci-token created
@@ -957,12 +1547,29 @@ The setup creates two legacy token Secrets and uses one of them, and in the test
 
 A field selector finds Secrets by their type, and the same selector deletes them:
 
-```console
-root@practice-control-plane:~# k get secrets -A --field-selector type=kubernetes.io/service-account-token
+**Command**
+
+```bash
+k get secrets -A --field-selector type=kubernetes.io/service-account-token
+```
+
+**Result**
+
+```text
 NAMESPACE   NAME              TYPE                                  DATA   AGE
 legacy      old-batch-token   kubernetes.io/service-account-token   3      63s
 legacy      old-ci-token      kubernetes.io/service-account-token   3      63s
-root@practice-control-plane:~# k -n legacy delete secret --field-selector type=kubernetes.io/service-account-token
+```
+
+**Command**
+
+```bash
+k -n legacy delete secret --field-selector type=kubernetes.io/service-account-token
+```
+
+**Result**
+
+```text
 secret "old-batch-token" deleted from legacy namespace
 secret "old-ci-token" deleted from legacy namespace
 ```
@@ -971,8 +1578,15 @@ Secret `app-config` has type `Opaque`, so the selector leaves it alone. In the t
 
 </details>
 
-```console
-$ ./lab.sh task check 4.2.8
+**Command**
+
+```bash
+./lab.sh task check 4.2.8
+```
+
+**Result**
+
+```text
 == check task 4.2.8
   PASS  no Secret of type kubernetes.io/service-account-token is left in legacy
   PASS  old-ci's old token no longer authenticates (401)
@@ -984,8 +1598,15 @@ $ ./lab.sh task check 4.2.8
 
 **Time budget:** 8 minutes. **Host:** `practice-control-plane`.
 
-```console
-$ ./lab.sh task setup 4.2.9
+**Command**
+
+```bash
+./lab.sh task setup 4.2.9
+```
+
+**Result**
+
+```text
 == setup task 4.2.9
   a colleague edited the API server manifest at 23:38:55
 ```
@@ -997,11 +1618,28 @@ $ ./lab.sh task setup 4.2.9
 
 `kubectl` fails while the API server is down, so look on the node, as the theory describes:
 
-```console
-root@practice-control-plane:~# crictl ps -a --name kube-apiserver
+**Command**
+
+```bash
+crictl ps -a --name kube-apiserver
+```
+
+**Result**
+
+```text
 CONTAINER           IMAGE               CREATED             STATE               NAME                ATTEMPT             POD ID              POD                     NAMESPACE
 02b4d931b9b58       a6d02e64d4827       11 seconds ago      Exited              kube-apiserver      2                   317638bcd0558       kube-apiserver-practice-control-plane   kube-system
-root@practice-control-plane:~# crictl logs <id of the newest exited container>
+```
+
+**Command**
+
+```bash
+crictl logs <id of the newest exited container>
+```
+
+**Result**
+
+```text
 ...
 E1114 23:39:49.860527       1 run.go:72] "command failed" err="enable-admission-plugins plugin \"AlwaysPullImage\" is unknown"
 ```
@@ -1031,15 +1669,29 @@ Fix both lines in `/etc/kubernetes/manifests/kube-apiserver.yaml`:
 
 Then `watch crictl ps --name kube-apiserver` until a container stays up, and run `k get nodes`. AlwaysPullImages sets `imagePullPolicy: Always` on every new pod, so a pod on a shared node never starts from an image that somebody else pulled with their own credentials:
 
-```console
-root@practice-control-plane:~# k run pull-test --image=busybox:1.36 --image-pull-policy=IfNotPresent --dry-run=server -o yaml -- sleep 1 | grep imagePullPolicy
+**Command**
+
+```bash
+k run pull-test --image=busybox:1.36 --image-pull-policy=IfNotPresent --dry-run=server -o yaml -- sleep 1 | grep imagePullPolicy
+```
+
+**Result**
+
+```text
     imagePullPolicy: Always
 ```
 
 </details>
 
-```console
-$ ./lab.sh task check 4.2.9
+**Command**
+
+```bash
+./lab.sh task check 4.2.9
+```
+
+**Result**
+
+```text
 == check task 4.2.9
   PASS  the API server answers and its pod is Ready
   PASS  the admission plugins are NodeRestriction and AlwaysPullImages
@@ -1052,8 +1704,15 @@ $ ./lab.sh task check 4.2.9
 
 **Time budget:** 8 minutes. **Host:** `practice-control-plane`.
 
-```console
-$ ./lab.sh task setup 4.2.10
+**Command**
+
+```bash
+./lab.sh task setup 4.2.10
+```
+
+**Result**
+
+```text
 == setup task 4.2.10
 configmap/cks-canary created
   someone edited etcd's manifest at 23:40:55
@@ -1066,11 +1725,28 @@ configmap/cks-canary created
 
 Start at the bottom layer, because the API server depends on etcd and fails whenever etcd fails:
 
-```console
-root@practice-control-plane:~# crictl ps -a --name etcd
+**Command**
+
+```bash
+crictl ps -a --name etcd
+```
+
+**Result**
+
+```text
 CONTAINER           IMAGE               CREATED             STATE               NAME                ATTEMPT             POD ID              POD                 NAMESPACE
 692ac1801f589       c2e426bbd1cd6       20 seconds ago      Exited              etcd                2                   a097efbb04db6       etcd-practice-control-plane         kube-system
-root@practice-control-plane:~# crictl logs <id of the newest etcd container>
+```
+
+**Command**
+
+```bash
+crictl logs <id of the newest etcd container>
+```
+
+**Result**
+
+```text
 ...
 {"level":"fatal","ts":"2026-11-14T23:42:58.103816Z","caller":"etcdmain/etcd.go:172","msg":"listener failed","error":"open /etc/kubernetes/pki/etcd/server.cert: no such file or directory","stacktrace":"go.etcd.io/etcd/server/v3/etcdmain.startEtcdOrProxyV2\n\tgo.etcd.io/etcd/server/v3/etcdmain/etcd.go:172\ngo.etcd.io/etcd/server/v3/etcdmain.Main\n\tgo.etcd.io/etcd/server/v3/etcdmain/main.go:40\nmain.main\n\tgo.etcd.io/etcd/server/v3/main.go:31\nruntime.main\n\truntime/proc.go:290"}
 ```
@@ -1087,14 +1763,41 @@ Error while dialing: dial tcp 127.0.0.1:2379: connect: connection refused
 
 The API server talks to etcd at `https://127.0.0.1:2379`, the value of its `--etcd-servers` flag, so compare that address with etcd's own flags:
 
-```console
-root@practice-control-plane:~# grep etcd-servers /etc/kubernetes/manifests/kube-apiserver.yaml
+**Command**
+
+```bash
+grep etcd-servers /etc/kubernetes/manifests/kube-apiserver.yaml
+```
+
+**Result**
+
+```text
     - --etcd-servers=https://127.0.0.1:2379
-root@practice-control-plane:~# grep -E 'listen-client-urls|advertise-client-urls' /etc/kubernetes/manifests/etcd.yaml
+```
+
+**Command**
+
+```bash
+grep -E 'listen-client-urls|advertise-client-urls' /etc/kubernetes/manifests/etcd.yaml
+```
+
+**Result**
+
+```text
     kubeadm.kubernetes.io/etcd.advertise-client-urls: https://192.168.117.2:2379
     - --advertise-client-urls=https://192.168.117.2:2379
     - --listen-client-urls=https://127.0.0.1:2378,https://192.168.117.2:2379
-root@practice-control-plane:~# ss -tlnp | grep etcd
+```
+
+**Command**
+
+```bash
+ss -tlnp | grep etcd
+```
+
+**Result**
+
+```text
 LISTEN 0      4096   192.168.117.2:2380       0.0.0.0:*    users:(("etcd",pid=84124,fd=4))           
 LISTEN 0      4096   192.168.117.2:2379       0.0.0.0:*    users:(("etcd",pid=84124,fd=8))           
 LISTEN 0      4096         127.0.0.1:2378       0.0.0.0:*    users:(("etcd",pid=84124,fd=7))           
@@ -1107,8 +1810,15 @@ Never change `--data-dir` or the `etcd-data` volume to make etcd start, because 
 
 </details>
 
-```console
-$ ./lab.sh task check 4.2.10
+**Command**
+
+```bash
+./lab.sh task check 4.2.10
+```
+
+**Result**
+
+```text
 == check task 4.2.10
   PASS  the API server answers again
   PASS  etcd uses its server certificate
@@ -1122,8 +1832,15 @@ $ ./lab.sh task check 4.2.10
 
 **Time budget:** 7 minutes. **Host:** `practice-control-plane`.
 
-```console
-$ ./lab.sh task setup 4.2.11
+**Command**
+
+```bash
+./lab.sh task setup 4.2.11
+```
+
+**Result**
+
+```text
 == setup task 4.2.11
 deployment.apps/canary created
 ```
@@ -1133,11 +1850,28 @@ deployment.apps/canary created
 <details>
 <summary>Solution</summary>
 
-```console
-root@practice-control-plane:~# k get deploy,rs,pods -l app=canary      # a Deployment, no ReplicaSet: the controller manager
+**Command**
+
+```bash
+k get deploy,rs,pods -l app=canary      # a Deployment, no ReplicaSet: the controller manager
+```
+
+**Result**
+
+```text
 NAME                     READY   UP-TO-DATE   AVAILABLE   AGE
 deployment.apps/canary   0/1     0            0           2m50s
-root@practice-control-plane:~# k -n kube-system get pods -l tier=control-plane
+```
+
+**Command**
+
+```bash
+k -n kube-system get pods -l tier=control-plane
+```
+
+**Result**
+
+```text
 NAME                             READY   STATUS             RESTARTS        AGE
 etcd-practice-control-plane                      1/1     Running            0               20m
 kube-apiserver-practice-control-plane            1/1     Running            4 (3m44s ago)   7m8s
@@ -1147,11 +1881,28 @@ kube-scheduler-practice-control-plane            0/1     CrashLoopBackOff   4 (8
 
 In the test run, both `kube-controller-manager-practice-control-plane` and `kube-scheduler-practice-control-plane` showed `CrashLoopBackOff`. The API server runs, so `k logs` works here:
 
-```console
-root@practice-control-plane:~# k -n kube-system logs kube-scheduler-practice-control-plane
+**Command**
+
+```bash
+k -n kube-system logs kube-scheduler-practice-control-plane
+```
+
+**Result**
+
+```text
 I1114 23:26:39.133846       1 serving.go:411] Generated self-signed cert in-memory
 E1114 23:26:39.133939       1 run.go:72] "command failed" err="stat /etc/kubernetes/scheduler.config: no such file or directory"
-root@practice-control-plane:~# k -n kube-system logs kube-controller-manager-practice-control-plane
+```
+
+**Command**
+
+```bash
+k -n kube-system logs kube-controller-manager-practice-control-plane
+```
+
+**Result**
+
+```text
 ...
 Error: unknown flag: --cluster-signing-keyfile
 ```
@@ -1160,8 +1911,15 @@ The scheduler said `"command failed" err="stat /etc/kubernetes/scheduler.config:
 
 </details>
 
-```console
-$ ./lab.sh task check 4.2.11
+**Command**
+
+```bash
+./lab.sh task check 4.2.11
+```
+
+**Result**
+
+```text
 == check task 4.2.11
   PASS  kube-scheduler runs and is Ready
   PASS  kube-controller-manager runs and is Ready
@@ -1174,8 +1932,15 @@ $ ./lab.sh task check 4.2.11
 
 **Time budget:** 5 minutes. **Host:** `practice-control-plane`.
 
-```console
-$ ./lab.sh task setup 4.2.12
+**Command**
+
+```bash
+./lab.sh task setup 4.2.12
+```
+
+**Result**
+
+```text
 == setup task 4.2.12
   may the default ServiceAccount list every Secret? yes
 ```
@@ -1187,8 +1952,15 @@ The setup prints what the cluster allows now, which in the test run was `may the
 <details>
 <summary>Solution</summary>
 
-```console
-root@practice-control-plane:~# grep authorization-mode /etc/kubernetes/manifests/kube-apiserver.yaml     # AlwaysAllow
+**Command**
+
+```bash
+grep authorization-mode /etc/kubernetes/manifests/kube-apiserver.yaml     # AlwaysAllow
+```
+
+**Result**
+
+```text
     - --authorization-mode=AlwaysAllow
 ```
 
@@ -1206,8 +1978,15 @@ The same switch has a side effect that shows within minutes. kubeadm's health pr
 
 </details>
 
-```console
-$ ./lab.sh task check 4.2.12
+**Command**
+
+```bash
+./lab.sh task check 4.2.12
+```
+
+**Result**
+
+```text
 == check task 4.2.12
   PASS  the API server uses --authorization-mode=Node,RBAC
   PASS  an anonymous request for kube-system Secrets gets 403

@@ -96,8 +96,15 @@ Every certificate traces back to a root certificate, the one all others depend o
 
 **1. See the certificates ztunnel holds.**
 
-```console
-$ istioctl ztunnel-config certificates | grep -E "CERTIFICATE|ns/shop"
+**Command**
+
+```bash
+istioctl ztunnel-config certificates | grep -E "CERTIFICATE|ns/shop"
+```
+
+**Result**
+
+```text
 CERTIFICATE NAME                                                                        TYPE     STATUS        VALID CERT     SERIAL NUMBER                        NOT AFTER                NOT BEFORE
 spiffe://cluster.local/ns/shop/sa/backend                                               Leaf     Available     true           cdd0650411d48f45b45f756066cd3e7f     2026-11-15T16:02:52Z     2026-11-14T16:00:52Z
 spiffe://cluster.local/ns/shop/sa/backend                                               Root     Available     true           b1d9074685f90f0b29a27c6e0edc1a1a     2036-11-10T12:26:51Z     2026-11-13T12:26:51Z
@@ -113,9 +120,27 @@ The leaf certificate lives 24 hours plus two minutes. istiod adds those two minu
 
 **2. See the identities on a real connection.** Send a request, then read ztunnel's access log:
 
-```console
-$ curl -s -o /dev/null http://localhost:8080/api/orders
-$ kubectl -n istio-system logs ds/ztunnel --tail=50 | grep 'src.workload="shop-gateway' | tail -1
+**Command**
+
+```bash
+curl -s -o /dev/null http://localhost:8080/api/orders
+```
+
+**Result**
+
+```text
+No output.
+```
+
+**Command**
+
+```bash
+kubectl -n istio-system logs ds/ztunnel --tail=50 | grep 'src.workload="shop-gateway' | tail -1
+```
+
+**Result**
+
+```text
 2026-11-14T22:43:06.059532Z	info	access	connection complete	src.addr=10.42.0.124:46262 src.workload="shop-gateway-istio-858774d7cd-n4n4b" src.namespace="shop-ingress" src.identity="spiffe://cluster.local/ns/shop-ingress/sa/shop-gateway-istio" dst.addr=10.42.0.42:15008 dst.hbone_addr=10.42.0.42:3000 dst.service="frontend.shop.svc.cluster.local" dst.workload="frontend-d8cfc88bd-c5lpv" dst.namespace="shop" dst.identity="spiffe://cluster.local/ns/shop/sa/frontend" direction="inbound" bytes_sent=560 bytes_recv=1022 duration="6008ms"
 ```
 
@@ -133,16 +158,41 @@ Both identities sit in one line: the gateway proved `sa/shop-gateway-istio`, and
 
 **3. Try to get in from outside the mesh.**
 
-```console
-$ kubectl apply -f platform-engineering/manifests/3.2-outside-client.yaml
+**Command**
+
+```bash
+kubectl apply -f platform-engineering/manifests/3.2-outside-client.yaml
+```
+
+**Result**
+
+```text
 namespace/course-outside created
 deployment.apps/client created
+```
 
-$ kubectl -n course-outside rollout status deploy/client
+**Command**
+
+```bash
+kubectl -n course-outside rollout status deploy/client
+```
+
+**Result**
+
+```text
 Waiting for deployment "client" rollout to finish: 0 of 1 updated replicas are available...
 deployment "client" successfully rolled out
+```
 
-$ kubectl -n course-outside exec deploy/client -- curl -s -m 5 -o /dev/null -w "%{http_code}\n" http://frontend.shop:3000/healthz
+**Command**
+
+```bash
+kubectl -n course-outside exec deploy/client -- curl -s -m 5 -o /dev/null -w "%{http_code}\n" http://frontend.shop:3000/healthz
+```
+
+**Result**
+
+```text
 000
 command terminated with exit code 56
 ```
@@ -151,8 +201,15 @@ command terminated with exit code 56
 
 ztunnel's log names the rule that did it:
 
-```console
-$ kubectl -n istio-system logs ds/ztunnel --since=1m | grep course-outside | tail -1
+**Command**
+
+```bash
+kubectl -n istio-system logs ds/ztunnel --since=1m | grep course-outside | tail -1
+```
+
+**Result**
+
+```text
 2026-11-14T22:43:08.896080Z	error	access	connection complete	src.addr=10.42.0.132:59156 src.workload="client-5fc599697f-w5gbz" src.namespace="course-outside" dst.addr=10.42.0.42:3000 dst.service="frontend.shop.svc.cluster.local" dst.workload="frontend-d8cfc88bd-c5lpv" dst.namespace="shop" direction="inbound" bytes_sent=0 bytes_recv=0 duration="0ms" error="connection closed due to policy rejection: explicitly denied by: istio-system/istio_converted_static_strict"
 ```
 
@@ -160,15 +217,51 @@ $ kubectl -n istio-system logs ds/ztunnel --since=1m | grep course-outside | tai
 
 **4. Enroll the namespace, without restarting the pod.**
 
-```console
-$ kubectl label namespace course-outside istio.io/dataplane-mode=ambient
+**Command**
+
+```bash
+kubectl label namespace course-outside istio.io/dataplane-mode=ambient
+```
+
+**Result**
+
+```text
 namespace/course-outside labeled
+```
 
-$ sleep 5
-$ kubectl -n course-outside exec deploy/client -- curl -s -m 5 -o /dev/null -w "%{http_code}\n" http://frontend.shop:3000/healthz
+**Command**
+
+```bash
+sleep 5
+```
+
+**Result**
+
+```text
+No output.
+```
+
+**Command**
+
+```bash
+kubectl -n course-outside exec deploy/client -- curl -s -m 5 -o /dev/null -w "%{http_code}\n" http://frontend.shop:3000/healthz
+```
+
+**Result**
+
+```text
 200
+```
 
-$ kubectl -n course-outside get pods     # same pod, RESTARTS 0
+**Command**
+
+```bash
+kubectl -n course-outside get pods     # same pod, RESTARTS 0
+```
+
+**Result**
+
+```text
 NAME                      READY   STATUS    RESTARTS   AGE
 client-5fc599697f-w5gbz   1/1     Running   0          8s
 ```
@@ -183,12 +276,39 @@ To check the certificate, run `istioctl ztunnel-config certificates | grep cours
 
 **5. Leave the mesh again.**
 
-```console
-$ kubectl label namespace course-outside istio.io/dataplane-mode-
-namespace/course-outside unlabeled
+**Command**
 
-$ sleep 5
-$ kubectl -n course-outside exec deploy/client -- curl -s -m 5 -o /dev/null -w "%{http_code}\n" http://frontend.shop:3000/healthz
+```bash
+kubectl label namespace course-outside istio.io/dataplane-mode-
+```
+
+**Result**
+
+```text
+namespace/course-outside unlabeled
+```
+
+**Command**
+
+```bash
+sleep 5
+```
+
+**Result**
+
+```text
+No output.
+```
+
+**Command**
+
+```bash
+kubectl -n course-outside exec deploy/client -- curl -s -m 5 -o /dev/null -w "%{http_code}\n" http://frontend.shop:3000/healthz
+```
+
+**Result**
+
+```text
 000
 command terminated with exit code 52
 ```
@@ -218,8 +338,15 @@ command terminated with exit code 52
 
 ## Clean up
 
-```console
-$ kubectl label namespace course-outside istio.io/dataplane-mode- 2>/dev/null
+**Command**
+
+```bash
+kubectl label namespace course-outside istio.io/dataplane-mode- 2>/dev/null
+```
+
+**Result**
+
+```text
 label "istio.io/dataplane-mode" not found.
 namespace/course-outside not labeled
 ```

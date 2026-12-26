@@ -10,8 +10,15 @@ This page groups the lab's troubleshooting commands by layer, and every command 
 
 Set the context first, because OrbStack switches it to `orbstack` when it restarts:
 
-```console
-$ kubectl config use-context k3d-k8s-lab
+**Command**
+
+```bash
+kubectl config use-context k3d-k8s-lab
+```
+
+**Result**
+
+```text
 Switched to context "k3d-k8s-lab".
 ```
 
@@ -129,15 +136,31 @@ At the baseline Prometheus has no alert rules, because the lab turns the chart's
 
 ## Layer 7: the application path, from outside in
 
-```console
-$ curl -sv http://localhost:8080/api/orders 2>&1 | grep -E "^< HTTP|^< server|^< x-"      # status and proxy headers
+**Command**
+
+```bash
+curl -sv http://localhost:8080/api/orders 2>&1 | grep -E "^< HTTP|^< server|^< x-"      # status and proxy headers
+```
+
+**Result**
+
+```text
 < HTTP/1.1 200 OK
 < x-app-version: v1
 < x-served-by: backend-v1-54c86bf9b-xqdkd
 < x-envoy-upstream-service-time: 9
 < server: istio-envoy
+```
 
-$ ./scripts/traffic-test.sh 100 10                                                       # status and version split
+**Command**
+
+```bash
+./scripts/traffic-test.sh 100 10                                                       # status and version split
+```
+
+**Result**
+
+```text
 Sending 100 requests to http://localhost:8080/api/orders with concurrency 10
 
 Status codes
@@ -147,8 +170,17 @@ Backend versions
   v1  100  (100%)
 
 Average latency 25 ms, slowest 95 ms
+```
 
-$ kubectl -n shop exec deploy/course-client -- curl -s -m 5 -w " %{http_code}\n" http://backend:8000/api/version   # from inside the mesh
+**Command**
+
+```bash
+kubectl -n shop exec deploy/course-client -- curl -s -m 5 -w " %{http_code}\n" http://backend:8000/api/version   # from inside the mesh
+```
+
+**Result**
+
+```text
 RBAC: access denied 403
 ```
 

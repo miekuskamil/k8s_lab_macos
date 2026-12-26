@@ -4,7 +4,7 @@
 
 **Before this module:** [module 1.2](02-building-and-running-applications.md) and [module 1.3](03-deploying-and-updating-applications.md), because the probes here decide when a rolling update moves on. Task 4 needs metrics-server, which its setup installs.
 
-A running pod tells you very little by itself, because `Running` only means that a process exists, not that it answers requests or that it will still answer in five minutes. This module is about seeing inside an application and keeping it healthy: probes that let the kubelet test the app, logs and metrics that show what it does, debugging tools for containers that have no shell, and manifests that need updating when an API version disappears. It has eight tasks and takes about 1 hour 5 minutes.
+`Running` only tells you that a process exists; it does not prove that the app can answer requests or will keep doing so. The kubelet uses probes to check app health and control traffic. Logs, metrics, and debugging tools help explain failures, even when a container has no shell. You will also repair a manifest that uses an API version Kubernetes no longer serves. There are eight tasks, and they take about 1 hour 5 minutes.
 
 ## The module in one table
 
@@ -100,8 +100,15 @@ Kubernetes removes old API versions instead of serving them forever because ever
 
 **Time budget:** 6 minutes. **Host:** `practice-control-plane`.
 
-```console
-$ ./lab.sh task setup 1.4.1
+**Command**
+
+```bash
+./lab.sh task setup 1.4.1
+```
+
+**Result**
+
+```text
 == setup task 1.4.1
 Waiting for deployment "api" rollout to finish: 0 of 2 updated replicas are available...
 Waiting for deployment "api" rollout to finish: 1 of 2 updated replicas are available...
@@ -142,13 +149,40 @@ spec:
           failureThreshold: 3
 ```
 
-```console
-root@practice-control-plane:~# k -n probes patch deploy api --patch-file /opt/apps/3.1/probes.yaml
+**Command**
+
+```bash
+k -n probes patch deploy api --patch-file /opt/apps/3.1/probes.yaml
+```
+
+**Result**
+
+```text
 deployment.apps/api patched
-root@practice-control-plane:~# k -n probes rollout status deploy api
+```
+
+**Command**
+
+```bash
+k -n probes rollout status deploy api
+```
+
+**Result**
+
+```text
 ...
 deployment "api" successfully rolled out
-root@practice-control-plane:~# k -n probes describe pod -l app=api | grep -E 'Liveness|Readiness|Startup' | sort -u
+```
+
+**Command**
+
+```bash
+k -n probes describe pod -l app=api | grep -E 'Liveness|Readiness|Startup' | sort -u
+```
+
+**Result**
+
+```text
     Liveness:       tcp-socket :8080 delay=0s timeout=1s period=10s successThreshold=1 failureThreshold=3
     Readiness:      http-get http://:8080/ready delay=0s timeout=1s period=5s successThreshold=1 failureThreshold=3
     Startup:        http-get http://:8080/live delay=0s timeout=1s period=2s successThreshold=1 failureThreshold=30
@@ -158,8 +192,15 @@ root@practice-control-plane:~# k -n probes describe pod -l app=api | grep -E 'Li
 
 </details>
 
-```console
-$ ./lab.sh task check 1.4.1
+**Command**
+
+```bash
+./lab.sh task check 1.4.1
+```
+
+**Result**
+
+```text
 == check task 1.4.1
   PASS  container 1 has a readiness probe: GET /ready on 8080 every 5s
   PASS  a liveness probe: TCP 8080 every 10s, 3 failures allowed
@@ -172,8 +213,15 @@ $ ./lab.sh task check 1.4.1
 
 **Time budget:** 6 minutes. **Host:** `practice-control-plane`.
 
-```console
-$ ./lab.sh task setup 1.4.2
+**Command**
+
+```bash
+./lab.sh task setup 1.4.2
+```
+
+**Result**
+
+```text
 == setup task 1.4.2
 NAME                    READY   STATUS    RESTARTS     AGE
 shop-65d9d5cd87-9b46d   0/1     Running   2 (7s ago)   25s
@@ -187,12 +235,29 @@ shop-65d9d5cd87-jt2jc   0/1     Running   2 (7s ago)   25s
 
 The warning events name both faults: the readiness probe asks for a page that doesn't exist, and the liveness probe calls a port where nothing listens:
 
-```console
-root@practice-control-plane:~# k -n probes-fix get pods
+**Command**
+
+```bash
+k -n probes-fix get pods
+```
+
+**Result**
+
+```text
 NAME                    READY   STATUS             RESTARTS      AGE
 shop-65d9d5cd87-9b46d   0/1     Running            5 (57s ago)   2m15s
 shop-65d9d5cd87-jt2jc   0/1     CrashLoopBackOff   5 (30s ago)   2m15s
-root@practice-control-plane:~# k -n probes-fix events --types=Warning | tail -3
+```
+
+**Command**
+
+```bash
+k -n probes-fix events --types=Warning | tail -3
+```
+
+**Result**
+
+```text
 96s (x4 over 2m14s)     Warning   Unhealthy   Pod/shop-65d9d5cd87-9b46d   Readiness probe failed: Get "http://10.244.135.191:80/healthz": dial tcp 10.244.135.191:80: connect: connection refused
 96s (x13 over 2m14s)    Warning   Unhealthy   Pod/shop-65d9d5cd87-9b46d   Readiness probe failed: HTTP probe failed with statuscode: 404
 94s (x4 over 2m14s)     Warning   Unhealthy   Pod/shop-65d9d5cd87-jt2jc   Readiness probe failed: Get "http://10.244.135.143:80/healthz": dial tcp 10.244.135.143:80: connect: connection refused
@@ -200,13 +265,40 @@ root@practice-control-plane:~# k -n probes-fix events --types=Warning | tail -3
 
 `k -n probes-fix get deploy shop -o yaml` shows the liveness probe on port 8080, and the 404 above shows that `/healthz` doesn't exist in nginx. One JSON patch changes exactly those two fields:
 
-```console
-root@practice-control-plane:~# k -n probes-fix patch deploy shop --type=json -p '[{"op":"replace","path":"/spec/template/spec/containers/0/livenessProbe/httpGet/port","value":80},{"op":"replace","path":"/spec/template/spec/containers/0/readinessProbe/httpGet/path","value":"/"}]'
+**Command**
+
+```bash
+k -n probes-fix patch deploy shop --type=json -p '[{"op":"replace","path":"/spec/template/spec/containers/0/livenessProbe/httpGet/port","value":80},{"op":"replace","path":"/spec/template/spec/containers/0/readinessProbe/httpGet/path","value":"/"}]'
+```
+
+**Result**
+
+```text
 deployment.apps/shop patched
-root@practice-control-plane:~# k -n probes-fix rollout status deploy shop
+```
+
+**Command**
+
+```bash
+k -n probes-fix rollout status deploy shop
+```
+
+**Result**
+
+```text
 ...
 deployment "shop" successfully rolled out
-root@practice-control-plane:~# k -n probes-fix get pods
+```
+
+**Command**
+
+```bash
+k -n probes-fix get pods
+```
+
+**Result**
+
+```text
 NAME                    READY   STATUS    RESTARTS   AGE
 shop-558bfcf96f-n9lzf   1/1     Running   0          5s
 shop-558bfcf96f-v62b5   1/1     Running   0          3s
@@ -216,8 +308,15 @@ The `connection refused` lines come from the moments right after each restart, w
 
 </details>
 
-```console
-$ ./lab.sh task check 1.4.2
+**Command**
+
+```bash
+./lab.sh task check 1.4.2
+```
+
+**Result**
+
+```text
 == check task 1.4.2
   PASS  both pods of shop are ready
   PASS  no restart in the 20 seconds after the rollout
@@ -229,8 +328,15 @@ $ ./lab.sh task check 1.4.2
 
 **Time budget:** 5 minutes. **Host:** `practice-control-plane`.
 
-```console
-$ ./lab.sh task setup 1.4.3
+**Command**
+
+```bash
+./lab.sh task setup 1.4.3
+```
+
+**Result**
+
+```text
 == setup task 1.4.3
 NAME                       READY   STATUS   RESTARTS      AGE
 billing-84d5744958-6blzl   0/1     Error    1 (18s ago)   31s
@@ -245,20 +351,78 @@ billing-84d5744958-6blzl   0/1     Error    1 (18s ago)   31s
 
 The container runs for 12 seconds before it crashes, so it spends most of its time `Running`, and then `--previous` shows the crashed run:
 
-```console
-root@practice-control-plane:~# k -n logs get pods
+**Command**
+
+```bash
+k -n logs get pods
+```
+
+**Result**
+
+```text
 NAME                       READY   STATUS    RESTARTS      AGE
 billing-84d5744958-6blzl   1/1     Running   3 (27s ago)   79s
-root@practice-control-plane:~# k -n logs logs deploy/billing --previous
+```
+
+**Command**
+
+```bash
+k -n logs logs deploy/billing --previous
+```
+
+**Result**
+
+```text
 starting billing
 FATAL: environment variable DB_URL is not set
-root@practice-control-plane:~# k -n logs logs deploy/billing --previous > /opt/apps/3.3/crash.log
-root@practice-control-plane:~# k -n logs set env deploy/billing DB_URL=postgres://db.logs:5432/billing
+```
+
+**Command**
+
+```bash
+k -n logs logs deploy/billing --previous > /opt/apps/3.3/crash.log
+```
+
+**Result**
+
+```text
+No output.
+```
+
+**Command**
+
+```bash
+k -n logs set env deploy/billing DB_URL=postgres://db.logs:5432/billing
+```
+
+**Result**
+
+```text
 deployment.apps/billing env updated
-root@practice-control-plane:~# k -n logs rollout status deploy billing
+```
+
+**Command**
+
+```bash
+k -n logs rollout status deploy billing
+```
+
+**Result**
+
+```text
 ...
 deployment "billing" successfully rolled out
-root@practice-control-plane:~# k -n logs logs deploy/billing
+```
+
+**Command**
+
+```bash
+k -n logs logs deploy/billing
+```
+
+**Result**
+
+```text
 starting billing
 connected to postgres://db.logs:5432/billing
 ```
@@ -267,8 +431,15 @@ In the test run's first attempt, the pod showed `Error` at that moment, and `--p
 
 </details>
 
-```console
-$ ./lab.sh task check 1.4.3
+**Command**
+
+```bash
+./lab.sh task check 1.4.3
+```
+
+**Result**
+
+```text
 == check task 1.4.3
   PASS  /opt/apps/3.3/crash.log holds the crash message
   PASS  billing's pod is ready and logs 'connected to postgres://db.logs:5432/billing'
@@ -279,8 +450,15 @@ $ ./lab.sh task check 1.4.3
 
 **Time budget:** 3 minutes. **Host:** `practice-control-plane`.
 
-```console
-$ ./lab.sh task setup 1.4.4
+**Command**
+
+```bash
+./lab.sh task setup 1.4.4
+```
+
+**Result**
+
+```text
 == setup task 1.4.4
 NAME     READY   STATUS    RESTARTS   AGE
 calc-a   1/1     Running   0          22s
@@ -294,22 +472,58 @@ calc-c   1/1     Running   0          22s
 <details>
 <summary>Solution</summary>
 
-```console
-root@practice-control-plane:~# echo 'kubectl -n metrics-load top pod --sort-by=cpu' > /opt/apps/3.4/top.sh
-root@practice-control-plane:~# bash /opt/apps/3.4/top.sh
+**Command**
+
+```bash
+echo 'kubectl -n metrics-load top pod --sort-by=cpu' > /opt/apps/3.4/top.sh
+```
+
+**Result**
+
+```text
+No output.
+```
+
+**Command**
+
+```bash
+bash /opt/apps/3.4/top.sh
+```
+
+**Result**
+
+```text
 NAME     CPU(cores)   MEMORY(bytes)   
 calc-b   150m         0Mi             
 calc-c   40m          0Mi             
 calc-a   1m           0Mi             
-root@practice-control-plane:~# echo calc-b > /opt/apps/3.4/top-pod.txt
+```
+
+**Command**
+
+```bash
+echo calc-b > /opt/apps/3.4/top-pod.txt
+```
+
+**Result**
+
+```text
+No output.
 ```
 
 `calc-b` and `calc-c` both run an endless loop, and each uses exactly its CPU limit, 150m and 40m, because the kernel stops a container's processes once they reach the limit in each scheduling period. Write `kubectl` in full in a script, because the `k` alias exists only in interactive shells.
 
 </details>
 
-```console
-$ ./lab.sh task check 1.4.4
+**Command**
+
+```bash
+./lab.sh task check 1.4.4
+```
+
+**Result**
+
+```text
 == check task 1.4.4
   PASS  /opt/apps/3.4/top-pod.txt names calc-b
   PASS  /opt/apps/3.4/top.sh lists the pods of metrics-load, busiest first
@@ -320,8 +534,15 @@ $ ./lab.sh task check 1.4.4
 
 **Time budget:** 5 minutes. **Host:** `practice-control-plane`.
 
-```console
-$ ./lab.sh task setup 1.4.5
+**Command**
+
+```bash
+./lab.sh task setup 1.4.5
+```
+
+**Result**
+
+```text
 == setup task 1.4.5
 error: Internal error occurred: Internal error occurred: error executing command in container: failed to exec in container: failed to start exec "7f521802c9d96c0d7ec604ee860deaeb445631822dd6b7d845d33053a46a8f32": OCI runtime exec failed: exec failed: unable to start container process: exec: "sh": executable file not found in $PATH
 ```
@@ -333,18 +554,66 @@ error: Internal error occurred: Internal error occurred: error executing command
 
 Without `-it`, `kubectl debug` starts the debugger and returns at once, so give it a command that keeps it alive, then `exec` into it like into any container:
 
-```console
-root@practice-control-plane:~# k -n debugging debug vault --image=busybox:1.36 --target=app -c debugger -- sleep 1d
+**Command**
+
+```bash
+k -n debugging debug vault --image=busybox:1.36 --target=app -c debugger -- sleep 1d
+```
+
+**Result**
+
+```text
 Targeting container "app". If you don't see processes from this container it may be because the container runtime doesn't support this feature.
-root@practice-control-plane:~# k -n debugging wait pod vault --for=jsonpath='{.status.ephemeralContainerStatuses[0].state.running}' --timeout=60s
+```
+
+**Command**
+
+```bash
+k -n debugging wait pod vault --for=jsonpath='{.status.ephemeralContainerStatuses[0].state.running}' --timeout=60s
+```
+
+**Result**
+
+```text
 pod/vault condition met
-root@practice-control-plane:~# k -n debugging exec vault -c debugger -- ps
+```
+
+**Command**
+
+```bash
+k -n debugging exec vault -c debugger -- ps
+```
+
+**Result**
+
+```text
 PID   USER     TIME  COMMAND
     1 65535     0:00 /pause
    13 root      0:00 sleep 1d
    19 root      0:00 ps
-root@practice-control-plane:~# k -n debugging exec vault -c debugger -- ps -o args | grep -v -E 'ps|sleep|COMMAND' > /opt/apps/3.5/process.txt
-root@practice-control-plane:~# cat /opt/apps/3.5/process.txt
+```
+
+**Command**
+
+```bash
+k -n debugging exec vault -c debugger -- ps -o args | grep -v -E 'ps|sleep|COMMAND' > /opt/apps/3.5/process.txt
+```
+
+**Result**
+
+```text
+No output.
+```
+
+**Command**
+
+```bash
+cat /opt/apps/3.5/process.txt
+```
+
+**Result**
+
+```text
 /pause
 ```
 
@@ -352,8 +621,15 @@ Process 1 belongs to `app` and runs as user 65535, while the debugger's own proc
 
 </details>
 
-```console
-$ ./lab.sh task check 1.4.5
+**Command**
+
+```bash
+./lab.sh task check 1.4.5
+```
+
+**Result**
+
+```text
 == check task 1.4.5
   PASS  pod vault has an ephemeral container debugger (busybox:1.36) that targets app
   PASS  /opt/apps/3.5/process.txt holds the command of app's process
@@ -365,8 +641,15 @@ $ ./lab.sh task check 1.4.5
 
 **Time budget:** 6 minutes. **Host:** `practice-control-plane`.
 
-```console
-$ ./lab.sh task setup 1.4.6
+**Command**
+
+```bash
+./lab.sh task setup 1.4.6
+```
+
+**Result**
+
+```text
 == setup task 1.4.6
 NAME                      READY   STATUS    RESTARTS   AGE
 report-5bc98b878c-c6d24   0/1     Pending   0          3s
@@ -380,26 +663,80 @@ report-5bc98b878c-dcxlw   0/1     Pending   0          3s
 
 The scheduler explains a `Pending` pod in a `FailedScheduling` event, with one reason per node:
 
-```console
-root@practice-control-plane:~# k -n pending events --types=Warning | tail -1
+**Command**
+
+```bash
+k -n pending events --types=Warning | tail -1
+```
+
+**Result**
+
+```text
 93s         Warning   FailedScheduling   Pod/report-5bc98b878c-dcxlw   0/2 nodes are available: 1 node(s) didn't match Pod's node affinity/selector, 1 node(s) had untolerated taint(s). preemption: 0/2 nodes are available: 2 Preemption is not helpful for scheduling.
-root@practice-control-plane:~# k get nodes -L practice-disk
+```
+
+**Command**
+
+```bash
+k get nodes -L practice-disk
+```
+
+**Result**
+
+```text
 NAME     STATUS   ROLES           AGE   VERSION   CKAD-DISK
 practice-control-plane   Ready    control-plane   50m   v1.37.1
 practice-worker   Ready    <none>          50m   v1.37.1
-root@practice-control-plane:~# k label node practice-worker practice-disk=ssd
+```
+
+**Command**
+
+```bash
+k label node practice-worker practice-disk=ssd
+```
+
+**Result**
+
+```text
 node/practice-worker labeled
 ```
 
 The label alone isn't enough, which `k -n pending describe pod` shows next: with the selector satisfied, the event changes to `1 Insufficient cpu`, because each pod asks for 40 whole CPUs. The scheduler names only the first filter that rejects each node, so a second fault appears only after the first one is gone:
 
-```console
-root@practice-control-plane:~# k -n pending set resources deploy report --requests=cpu=100m,memory=64Mi
+**Command**
+
+```bash
+k -n pending set resources deploy report --requests=cpu=100m,memory=64Mi
+```
+
+**Result**
+
+```text
 deployment.apps/report resource requirements updated
-root@practice-control-plane:~# k -n pending rollout status deploy report
+```
+
+**Command**
+
+```bash
+k -n pending rollout status deploy report
+```
+
+**Result**
+
+```text
 ...
 deployment "report" successfully rolled out
-root@practice-control-plane:~# k -n pending get pods -o wide
+```
+
+**Command**
+
+```bash
+k -n pending get pods -o wide
+```
+
+**Result**
+
+```text
 NAME                      READY   STATUS    RESTARTS   AGE   IP               NODE     NOMINATED NODE   READINESS GATES
 report-57cbc8947d-qhbjv   1/1     Running   0          2s    10.244.135.168   practice-worker   <none>           <none>
 report-57cbc8947d-vfc8x   1/1     Running   0          1s    10.244.135.169   practice-worker   <none>           <none>
@@ -409,8 +746,15 @@ report-57cbc8947d-vfc8x   1/1     Running   0          1s    10.244.135.169   pr
 
 </details>
 
-```console
-$ ./lab.sh task check 1.4.6
+**Command**
+
+```bash
+./lab.sh task check 1.4.6
+```
+
+**Result**
+
+```text
 == check task 1.4.6
   PASS  node practice-worker carries the label practice-disk=ssd
   PASS  the nodeSelector stays, and each pod requests 100m CPU
@@ -422,8 +766,15 @@ $ ./lab.sh task check 1.4.6
 
 **Time budget:** 8 minutes. **Host:** `practice-control-plane`.
 
-```console
-$ ./lab.sh task setup 1.4.7
+**Command**
+
+```bash
+./lab.sh task setup 1.4.7
+```
+
+**Result**
+
+```text
 == setup task 1.4.7
 no matches for kind "Deployment" in version "extensions/v1beta1"
 no matches for kind "HorizontalPodAutoscaler" in version "autoscaling/v2beta1"
@@ -437,14 +788,41 @@ no matches for kind "PodDisruptionBudget" in version "policy/v1beta1"
 
 Look up the current versions, try the convert plugin, and read the HPA's new metric format with `explain`:
 
-```console
-root@practice-control-plane:~# k api-resources | grep -E '^(deployments|poddisruptionbudgets|horizontalpodautoscalers) '
+**Command**
+
+```bash
+k api-resources | grep -E '^(deployments|poddisruptionbudgets|horizontalpodautoscalers) '
+```
+
+**Result**
+
+```text
 deployments                         deploy       apps/v1                             true         Deployment
 horizontalpodautoscalers            hpa          autoscaling/v2                      true         HorizontalPodAutoscaler
 poddisruptionbudgets                pdb          policy/v1                           true         PodDisruptionBudget
-root@practice-control-plane:~# k convert -f /opt/apps/3.7/legacy.yaml
+```
+
+**Command**
+
+```bash
+k convert -f /opt/apps/3.7/legacy.yaml
+```
+
+**Result**
+
+```text
 error: unable to decode "/opt/apps/3.7/legacy.yaml": no kind "HorizontalPodAutoscaler" is registered for version "autoscaling/v2beta1" in scheme "pkg/api/legacyscheme/scheme.go:30"
-root@practice-control-plane:~# k explain hpa.spec.metrics.resource.target --api-version=autoscaling/v2 | grep -E '^ +[a-zA-Z]+\s+<'
+```
+
+**Command**
+
+```bash
+k explain hpa.spec.metrics.resource.target --api-version=autoscaling/v2 | grep -E '^ +[a-zA-Z]+\s+<'
+```
+
+**Result**
+
+```text
   averageUtilization	<integer>
   averageValue	<Quantity>
   type	<string> -required-
@@ -486,12 +864,29 @@ spec:
         averageUtilization: 70
 ```
 
-```console
-root@practice-control-plane:~# k apply -f /opt/apps/3.7/current.yaml
+**Command**
+
+```bash
+k apply -f /opt/apps/3.7/current.yaml
+```
+
+**Result**
+
+```text
 deployment.apps/catalog created
 poddisruptionbudget.policy/catalog created
 horizontalpodautoscaler.autoscaling/catalog created
-root@practice-control-plane:~# k -n upgrade get deploy,pdb,hpa
+```
+
+**Command**
+
+```bash
+k -n upgrade get deploy,pdb,hpa
+```
+
+**Result**
+
+```text
 NAME                      READY   UP-TO-DATE   AVAILABLE   AGE
 deployment.apps/catalog   2/2     2            2           1s
 
@@ -506,8 +901,15 @@ The HPA shows `<unknown>` until metrics-server has two samples of the new pods, 
 
 </details>
 
-```console
-$ ./lab.sh task check 1.4.7
+**Command**
+
+```bash
+./lab.sh task check 1.4.7
+```
+
+**Result**
+
+```text
 == check task 1.4.7
   PASS  /opt/apps/3.7/current.yaml uses apps/v1, policy/v1 and autoscaling/v2 only
   PASS  the file applies cleanly (server dry run)
@@ -528,37 +930,111 @@ $ ./lab.sh task check 1.4.7
 
 Follow the request from the Service to the pods, and look at each link in turn. The EndpointSlice is empty, the pods are not ready, and the Service's selector and port need a look:
 
-```console
-root@practice-control-plane:~# k -n troubleshoot get svc,endpointslice
+**Command**
+
+```bash
+k -n troubleshoot get svc,endpointslice
+```
+
+**Result**
+
+```text
 NAME              TYPE        CLUSTER-IP      EXTERNAL-IP   PORT(S)   AGE
 service/backend   ClusterIP   10.96.173.114   <none>        80/TCP    3s
 
 NAME                                           ADDRESSTYPE   PORTS     ENDPOINTS   AGE
 endpointslice.discovery.k8s.io/backend-ht7hd   IPv4          <unset>   <unset>     3s
-root@practice-control-plane:~# k -n troubleshoot get pods --show-labels
+```
+
+**Command**
+
+```bash
+k -n troubleshoot get pods --show-labels
+```
+
+**Result**
+
+```text
 NAME                       READY   STATUS    RESTARTS   AGE   LABELS
 backend-67c7db7dc7-2r2c9   0/1     Running   0          3s    app=backend,pod-template-hash=67c7db7dc7
 backend-67c7db7dc7-d2t48   0/1     Running   0          3s    app=backend,pod-template-hash=67c7db7dc7
 client                     1/1     Running   0          3s    <none>
-root@practice-control-plane:~# k -n troubleshoot describe pod -l app=backend | grep Readiness | head -2
+```
+
+**Command**
+
+```bash
+k -n troubleshoot describe pod -l app=backend | grep Readiness | head -2
+```
+
+**Result**
+
+```text
     Readiness:      http-get http://:8080/health delay=0s timeout=1s period=3s successThreshold=1 failureThreshold=3
     Readiness:      http-get http://:8080/health delay=0s timeout=1s period=3s successThreshold=1 failureThreshold=3
 ```
 
 `k -n troubleshoot get svc backend -o yaml` shows the other two faults: the selector says `app: back-end` and the target port is 80, while the pods carry `app=backend` and listen on 8080. The readiness probe asks for `/health`, a file the server doesn't have. Fix all three:
 
-```console
-root@practice-control-plane:~# k -n troubleshoot patch svc backend -p '{"spec":{"selector":{"app":"backend"},"ports":[{"port":80,"targetPort":8080}]}}'
+**Command**
+
+```bash
+k -n troubleshoot patch svc backend -p '{"spec":{"selector":{"app":"backend"},"ports":[{"port":80,"targetPort":8080}]}}'
+```
+
+**Result**
+
+```text
 service/backend patched
-root@practice-control-plane:~# k -n troubleshoot patch deploy backend --type=json -p '[{"op":"replace","path":"/spec/template/spec/containers/0/readinessProbe/httpGet/path","value":"/"}]'
+```
+
+**Command**
+
+```bash
+k -n troubleshoot patch deploy backend --type=json -p '[{"op":"replace","path":"/spec/template/spec/containers/0/readinessProbe/httpGet/path","value":"/"}]'
+```
+
+**Result**
+
+```text
 deployment.apps/backend patched
-root@practice-control-plane:~# k -n troubleshoot rollout status deploy backend
+```
+
+**Command**
+
+```bash
+k -n troubleshoot rollout status deploy backend
+```
+
+**Result**
+
+```text
 ...
 deployment "backend" successfully rolled out
-root@practice-control-plane:~# k -n troubleshoot get endpointslice
+```
+
+**Command**
+
+```bash
+k -n troubleshoot get endpointslice
+```
+
+**Result**
+
+```text
 NAME            ADDRESSTYPE   PORTS   ENDPOINTS                                                 AGE
 backend-ht7hd   IPv4          8080    10.244.135.98,10.244.135.124,10.244.135.128 + 1 more...   4s
-root@practice-control-plane:~# k -n troubleshoot exec client -- wget -qO- http://backend
+```
+
+**Command**
+
+```bash
+k -n troubleshoot exec client -- wget -qO- http://backend
+```
+
+**Result**
+
+```text
 backend ok
 ```
 
@@ -566,8 +1042,15 @@ The slice listed four addresses for a moment, the old pods and the new ones, and
 
 </details>
 
-```console
-$ ./lab.sh task check 1.4.8
+**Command**
+
+```bash
+./lab.sh task check 1.4.8
+```
+
+**Result**
+
+```text
 == check task 1.4.8
   PASS  client gets 'backend ok' from http://backend
   PASS  Service backend has 2 ready endpoints

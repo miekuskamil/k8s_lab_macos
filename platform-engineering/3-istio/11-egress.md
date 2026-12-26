@@ -119,25 +119,66 @@ That's deliberate, because the only way to httpbin.org now runs through the wayp
 
 If your lab existed before this module, run `./lab.sh up` once, after `git pull`. It turns on DNS capture and virtual IPs, then restarts istio-cni. Pods pick up DNS capture only when they start, which is why the exercises restart the course client.
 
-```console
-$ kubectl apply -f platform-engineering/manifests/3.3-course-client.yaml
+**Command**
+
+```bash
+kubectl apply -f platform-engineering/manifests/3.3-course-client.yaml
+```
+
+**Result**
+
+```text
 serviceaccount/course-client unchanged
 deployment.apps/course-client unchanged
+```
 
-$ kubectl -n shop rollout restart deploy/course-client
+**Command**
+
+```bash
+kubectl -n shop rollout restart deploy/course-client
+```
+
+**Result**
+
+```text
 deployment.apps/course-client restarted
+```
 
-$ kubectl -n shop rollout status deploy/course-client
+**Command**
+
+```bash
+kubectl -n shop rollout status deploy/course-client
+```
+
+**Result**
+
+```text
 deployment "course-client" successfully rolled out
 ```
 
 ### 1. See what the mesh knows by default
 
-```console
-$ kubectl -n shop exec deploy/course-client -- curl -s -o /dev/null -w "%{http_code}\n" https://example.com
-200
+**Command**
 
-$ kubectl -n istio-system logs ds/ztunnel --since=1m | grep course-client | grep outbound | tail -1
+```bash
+kubectl -n shop exec deploy/course-client -- curl -s -o /dev/null -w "%{http_code}\n" https://example.com
+```
+
+**Result**
+
+```text
+200
+```
+
+**Command**
+
+```bash
+kubectl -n istio-system logs ds/ztunnel --since=1m | grep course-client | grep outbound | tail -1
+```
+
+**Result**
+
+```text
 2026-11-14T23:12:09.638660Z	info	access	connection complete	src.addr=10.42.0.232:48554 src.workload="course-client-595cccd86c-kvzzj" src.namespace="shop" dst.addr=104.20.23.154:443 direction="outbound" bytes_sent=823 bytes_recv=5376 duration="109ms"
 ```
 
@@ -145,15 +186,40 @@ $ kubectl -n istio-system logs ds/ztunnel --since=1m | grep course-client | grep
 
 ### 2. Register httpbin.org
 
-```console
-$ kubectl apply -f platform-engineering/manifests/3.11-serviceentry.yaml
+**Command**
+
+```bash
+kubectl apply -f platform-engineering/manifests/3.11-serviceentry.yaml
+```
+
+**Result**
+
+```text
 serviceentry.networking.istio.io/httpbin-org created
 destinationrule.networking.istio.io/httpbin-org-tls created
+```
 
-$ kubectl -n shop get serviceentry httpbin-org -o jsonpath='{.status.addresses}{"\n"}'
+**Command**
+
+```bash
+kubectl -n shop get serviceentry httpbin-org -o jsonpath='{.status.addresses}{"\n"}'
+```
+
+**Result**
+
+```json
 [{"host":"httpbin.org","value":"240.240.0.7"},{"host":"httpbin.org","value":"2001:2::7"}]
+```
 
-$ kubectl -n shop exec deploy/course-client -- nslookup httpbin.org
+**Command**
+
+```bash
+kubectl -n shop exec deploy/course-client -- nslookup httpbin.org
+```
+
+**Result**
+
+```text
 Server:		10.43.0.10
 Address:	10.43.0.10:53
 
@@ -168,11 +234,27 @@ Address: 240.240.0.7
 
 ### 3. Watch the waypoint add TLS
 
-```console
-$ kubectl -n shop exec deploy/course-client -- curl -s http://httpbin.org/get | grep '"url"'
-  "url": "https://httpbin.org/get"
+**Command**
 
-$ kubectl -n istio-system logs ds/ztunnel --since=1m | grep course-client | grep httpbin | tail -1
+```bash
+kubectl -n shop exec deploy/course-client -- curl -s http://httpbin.org/get | grep '"url"'
+```
+
+**Result**
+
+```text
+  "url": "https://httpbin.org/get"
+```
+
+**Command**
+
+```bash
+kubectl -n istio-system logs ds/ztunnel --since=1m | grep course-client | grep httpbin | tail -1
+```
+
+**Result**
+
+```text
 2026-11-14T23:12:18.601862Z	info	access	connection complete	src.addr=10.42.0.232:45856 src.workload="course-client-595cccd86c-kvzzj" src.namespace="shop" src.identity="spiffe://cluster.local/ns/shop/sa/course-client" dst.addr=10.42.0.211:15008 dst.hbone_addr=240.240.0.7:80 dst.service="httpbin.org" dst.workload="waypoint-b9b76876f-f7cpq" dst.namespace="shop" dst.identity="spiffe://cluster.local/ns/shop/sa/waypoint" direction="outbound" bytes_sent=78 bytes_recv=709 duration="499ms"
 ```
 
@@ -180,15 +262,40 @@ $ kubectl -n istio-system logs ds/ztunnel --since=1m | grep course-client | grep
 
 ### 4. Lock the course client in
 
-```console
-$ kubectl apply -f platform-engineering/manifests/3.11-egress-lockdown.yaml
-networkpolicy.networking.k8s.io/course-client-egress created
+**Command**
 
-$ kubectl -n shop exec deploy/course-client -- curl -sS -m 8 -o /dev/null https://example.com
+```bash
+kubectl apply -f platform-engineering/manifests/3.11-egress-lockdown.yaml
+```
+
+**Result**
+
+```text
+networkpolicy.networking.k8s.io/course-client-egress created
+```
+
+**Command**
+
+```bash
+kubectl -n shop exec deploy/course-client -- curl -sS -m 8 -o /dev/null https://example.com
+```
+
+**Result**
+
+```text
 curl: (35) TLS connect error: error:00000000:lib(0)::reason(0)
 command terminated with exit code 35
+```
 
-$ kubectl -n shop exec deploy/course-client -- curl -s -o /dev/null -w "%{http_code}\n" http://httpbin.org/get
+**Command**
+
+```bash
+kubectl -n shop exec deploy/course-client -- curl -s -o /dev/null -w "%{http_code}\n" http://httpbin.org/get
+```
+
+**Result**
+
+```text
 200
 ```
 
@@ -204,18 +311,43 @@ You met the same effect with Redis in module 3.3.
 
 ### 5. Put L7 rules on the way out
 
-```console
-$ kubectl apply -f platform-engineering/manifests/3.11-egress-policy.yaml
-authorizationpolicy.security.istio.io/httpbin-org-read-only created
+**Command**
 
-$ for p in get headers ip; do
+```bash
+kubectl apply -f platform-engineering/manifests/3.11-egress-policy.yaml
+```
+
+**Result**
+
+```text
+authorizationpolicy.security.istio.io/httpbin-org-read-only created
+```
+
+**Command**
+
+```bash
+for p in get headers ip; do
   kubectl -n shop exec deploy/course-client -- curl -s -o /dev/null -w "GET /$p -> %{http_code}\n" http://httpbin.org/$p
 done
+```
+
+**Result**
+
+```text
 GET /get -> 200
 GET /headers -> 200
 GET /ip -> 403
+```
 
-$ kubectl -n shop exec deploy/course-client -- curl -s -o /dev/null -w "POST /post -> %{http_code}\n" -X POST http://httpbin.org/post
+**Command**
+
+```bash
+kubectl -n shop exec deploy/course-client -- curl -s -o /dev/null -w "POST /post -> %{http_code}\n" -X POST http://httpbin.org/post
+```
+
+**Result**
+
+```text
 POST /post -> 403
 ```
 
@@ -261,8 +393,15 @@ sum by (source_workload, response_code) (istio_requests_total{reporter="waypoint
 
 ## Clean up
 
-```console
-$ ./platform-engineering/reset.sh
+**Command**
+
+```bash
+./platform-engineering/reset.sh
+```
+
+**Result**
+
+```text
 Removing course rules from the shop namespace
 Applying the baseline Istio config from manifests/istio
 Turning off the backend experiment settings

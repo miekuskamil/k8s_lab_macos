@@ -4,7 +4,7 @@
 
 **Before this module:** [module 1.2](02-building-and-running-applications.md), for pods and Deployments. Tasks 5 to 7 install Helm charts from the local registry that [module 1.1](01-setup.md) set up.
 
-Getting version 1 of an application running is the easy part, because every later version has to replace a running one while users keep sending requests. This module is about that replacement: how a Deployment swaps old pods for new ones and takes a bad version back, how two versions run side by side for a blue-green switch or a canary, and how Helm and Kustomize turn one set of manifests into many installations. It has ten tasks and takes about 1 hour 30 minutes.
+The hard part of an update is replacing a running version without interrupting users. A Deployment brings up new pods and retires old ones; if the new version fails, its history lets you roll back. This module also shows how blue-green and canary releases control which version receives traffic, and how Helm and Kustomize adapt one application for different environments. It has ten tasks and takes about 1 hour 30 minutes.
 
 ## The module in one table
 
@@ -127,8 +127,15 @@ Helm and Kustomize both exist because they suit different owners. A vendor ships
 
 **Time budget:** 6 minutes. **Host:** `practice-control-plane`.
 
-```console
-$ ./lab.sh task setup 1.3.1
+**Command**
+
+```bash
+./lab.sh task setup 1.3.1
+```
+
+**Result**
+
+```text
 == setup task 1.3.1
 NAME                   READY   STATUS         RESTARTS   AGE
 web-64fc786fb9-2z4bf   1/1     Running        0          13s
@@ -147,25 +154,92 @@ web-66bcf8cdf5-tgch9   0/1     ErrImagePull   0          8s
 
 The history shows three revisions without causes, and `--revision=2` shows the template of one revision, so you find the working one without guessing:
 
-```console
-root@practice-control-plane:~# k -n rollout rollout history deploy web
+**Command**
+
+```bash
+k -n rollout rollout history deploy web
+```
+
+**Result**
+
+```text
 deployment.apps/web 
 REVISION  CHANGE-CAUSE
 1         <none>
 2         <none>
 3         <none>
 
-root@practice-control-plane:~# k -n rollout rollout history deploy web --revision=2 | grep Image
+```
+
+**Command**
+
+```bash
+k -n rollout rollout history deploy web --revision=2 | grep Image
+```
+
+**Result**
+
+```text
     Image:	nginx:1.28-alpine
-root@practice-control-plane:~# k -n rollout rollout undo deploy web --to-revision=2
+```
+
+**Command**
+
+```bash
+k -n rollout rollout undo deploy web --to-revision=2
+```
+
+**Result**
+
+```text
 deployment.apps/web rolled back
-root@practice-control-plane:~# k -n rollout patch deploy web -p '{"spec":{"strategy":{"rollingUpdate":{"maxSurge":1,"maxUnavailable":0}}}}'
+```
+
+**Command**
+
+```bash
+k -n rollout patch deploy web -p '{"spec":{"strategy":{"rollingUpdate":{"maxSurge":1,"maxUnavailable":0}}}}'
+```
+
+**Result**
+
+```text
 deployment.apps/web patched
-root@practice-control-plane:~# k -n rollout annotate deploy web kubernetes.io/change-cause='rollback to 1.28-alpine'
+```
+
+**Command**
+
+```bash
+k -n rollout annotate deploy web kubernetes.io/change-cause='rollback to 1.28-alpine'
+```
+
+**Result**
+
+```text
 deployment.apps/web annotated
-root@practice-control-plane:~# k -n rollout rollout status deploy web
+```
+
+**Command**
+
+```bash
+k -n rollout rollout status deploy web
+```
+
+**Result**
+
+```text
 deployment "web" successfully rolled out
-root@practice-control-plane:~# k -n rollout rollout history deploy web
+```
+
+**Command**
+
+```bash
+k -n rollout rollout history deploy web
+```
+
+**Result**
+
+```text
 deployment.apps/web 
 REVISION  CHANGE-CAUSE
 1         <none>
@@ -178,8 +252,15 @@ The three old pods ran 1.28 the whole time, because the broken pod never became 
 
 </details>
 
-```console
-$ ./lab.sh task check 1.3.1
+**Command**
+
+```bash
+./lab.sh task check 1.3.1
+```
+
+**Result**
+
+```text
 == check task 1.3.1
   PASS  Deployment web runs nginx:1.28-alpine again
   PASS  all 3 replicas are ready and up to date
@@ -199,18 +280,55 @@ $ ./lab.sh task check 1.3.1
 
 One merge patch sets all four fields. The `rollingUpdate` block must go when the type becomes `Recreate`, and `null` in a merge patch deletes it, because the API server refuses a `Recreate` Deployment that still has one:
 
-```console
-root@practice-control-plane:~# k -n strategy patch deploy worker -p '{"spec":{"strategy":{"type":"Recreate","rollingUpdate":null},"replicas":4,"revisionHistoryLimit":2,"minReadySeconds":5}}'
+**Command**
+
+```bash
+k -n strategy patch deploy worker -p '{"spec":{"strategy":{"type":"Recreate","rollingUpdate":null},"replicas":4,"revisionHistoryLimit":2,"minReadySeconds":5}}'
+```
+
+**Result**
+
+```text
 deployment.apps/worker patched
-root@practice-control-plane:~# k -n strategy set env deploy/worker VERSION=2
+```
+
+**Command**
+
+```bash
+k -n strategy set env deploy/worker VERSION=2
+```
+
+**Result**
+
+```text
 deployment.apps/worker env updated
-root@practice-control-plane:~# k -n strategy get pods
+```
+
+**Command**
+
+```bash
+k -n strategy get pods
+```
+
+**Result**
+
+```text
 NAME                      READY   STATUS        RESTARTS   AGE
 worker-84fb7df9d5-9bvhb   0/1     Terminating   0          0s
 worker-84fb7df9d5-frv4t   0/1     Terminating   0          0s
 worker-84fb7df9d5-h5njt   1/1     Terminating   0          1s
 worker-84fb7df9d5-nmndc   1/1     Terminating   0          1s
-root@practice-control-plane:~# k -n strategy rollout status deploy worker
+```
+
+**Command**
+
+```bash
+k -n strategy rollout status deploy worker
+```
+
+**Result**
+
+```text
 Waiting for deployment "worker" rollout to finish: 0 out of 4 new replicas have been updated...
 ...
 Waiting for deployment "worker" rollout to finish: 0 of 4 updated replicas are available...
@@ -221,8 +339,15 @@ All four old pods terminate before any new pod exists, which is the gap `Recreat
 
 </details>
 
-```console
-$ ./lab.sh task check 1.3.2
+**Command**
+
+```bash
+./lab.sh task check 1.3.2
+```
+
+**Result**
+
+```text
 == check task 1.3.2
   PASS  Deployment worker uses the Recreate strategy
   PASS  4 replicas, 2 old ReplicaSets kept, a pod counts as available after 5 seconds
@@ -235,8 +360,15 @@ $ ./lab.sh task check 1.3.2
 
 **Time budget:** 8 minutes. **Host:** `practice-control-plane`.
 
-```console
-$ ./lab.sh task setup 1.3.3
+**Command**
+
+```bash
+./lab.sh task setup 1.3.3
+```
+
+**Result**
+
+```text
 == setup task 1.3.3
 NAME                        READY   UP-TO-DATE   AVAILABLE   AGE
 deployment.apps/shop-blue   3/3     3            3           1s
@@ -255,26 +387,93 @@ service/shop   ClusterIP   10.104.27.246   <none>        80/TCP    1s
 
 Copy the blue Deployment with `k -n bluegreen get deploy shop-blue -o yaml > /opt/apps/2.3/green.yaml`, delete the `status` block and the server fields `uid`, `resourceVersion`, `creationTimestamp` and the revision annotation, and change four places: the name, the label in the selector, the label in the template, and the word in the command:
 
-```console
-root@practice-control-plane:~# grep -n -E 'name: shop|version|echo' /opt/apps/2.3/green.yaml
+**Command**
+
+```bash
+grep -n -E 'name: shop|version|echo' /opt/apps/2.3/green.yaml
+```
+
+**Result**
+
+```text
 4:  name: shop-green
 13:      version: green
 23:        version: green
 29:        - mkdir -p /www && echo green > /www/index.html && exec httpd -f -p 8080 -h
-root@practice-control-plane:~# k apply -f /opt/apps/2.3/green.yaml
+```
+
+**Command**
+
+```bash
+k apply -f /opt/apps/2.3/green.yaml
+```
+
+**Result**
+
+```text
 deployment.apps/shop-green created
-root@practice-control-plane:~# k -n bluegreen rollout status deploy shop-green
+```
+
+**Command**
+
+```bash
+k -n bluegreen rollout status deploy shop-green
+```
+
+**Result**
+
+```text
 Waiting for deployment "shop-green" rollout to finish: 0 of 3 updated replicas are available...
 Waiting for deployment "shop-green" rollout to finish: 1 of 3 updated replicas are available...
 Waiting for deployment "shop-green" rollout to finish: 2 of 3 updated replicas are available...
 deployment "shop-green" successfully rolled out
-root@practice-control-plane:~# k -n bluegreen patch svc shop -p '{"spec":{"selector":{"version":"green"}}}'
+```
+
+**Command**
+
+```bash
+k -n bluegreen patch svc shop -p '{"spec":{"selector":{"version":"green"}}}'
+```
+
+**Result**
+
+```text
 service/shop patched
-root@practice-control-plane:~# k -n bluegreen exec client -- wget -qO- http://shop
+```
+
+**Command**
+
+```bash
+k -n bluegreen exec client -- wget -qO- http://shop
+```
+
+**Result**
+
+```text
 green
-root@practice-control-plane:~# k -n bluegreen scale deploy shop-blue --replicas=0
+```
+
+**Command**
+
+```bash
+k -n bluegreen scale deploy shop-blue --replicas=0
+```
+
+**Result**
+
+```text
 deployment.apps/shop-blue scaled
-root@practice-control-plane:~# k -n bluegreen get deploy
+```
+
+**Command**
+
+```bash
+k -n bluegreen get deploy
+```
+
+**Result**
+
+```text
 NAME         READY   UP-TO-DATE   AVAILABLE   AGE
 shop-blue    0/0     0            0           4s
 shop-green   3/3     3            3           1s
@@ -284,8 +483,15 @@ The merge patch changes only the `version` key of the selector and keeps `app: s
 
 </details>
 
-```console
-$ ./lab.sh task check 1.3.3
+**Command**
+
+```bash
+./lab.sh task check 1.3.3
+```
+
+**Result**
+
+```text
 == check task 1.3.3
   PASS  Service shop answers 'green' on every call
   PASS  Deployment shop-green has 3 ready pods labelled version=green
@@ -297,8 +503,15 @@ $ ./lab.sh task check 1.3.3
 
 **Time budget:** 7 minutes. **Host:** `practice-control-plane`.
 
-```console
-$ ./lab.sh task setup 1.3.4
+**Command**
+
+```bash
+./lab.sh task setup 1.3.4
+```
+
+**Result**
+
+```text
 == setup task 1.3.4
 NAME                       READY   UP-TO-DATE   AVAILABLE   AGE   CONTAINERS   IMAGES         SELECTOR
 deployment.apps/front-v1   4/4     4            4           1s    web          busybox:1.36   app=front,track=stable
@@ -314,28 +527,85 @@ service/front   ClusterIP   10.96.46.198   <none>        80/TCP    1s    app=fro
 
 The Service selects only `app=front`, so a fifth pod with that label joins its endpoints. Copy `front-v1` as in task 3, set `replicas: 1`, change `track` to `canary` in the selector and the template, and change the answer:
 
-```console
-root@practice-control-plane:~# k -n canary get svc front -o jsonpath='{.spec.selector}{"\n"}'
+**Command**
+
+```bash
+k -n canary get svc front -o jsonpath='{.spec.selector}{"\n"}'
+```
+
+**Result**
+
+```text
 {"app":"front"}
-root@practice-control-plane:~# grep -n -E 'name: front|replicas|track|echo' /opt/apps/2.4/canary.yaml
+```
+
+**Command**
+
+```bash
+grep -n -E 'name: front|replicas|track|echo' /opt/apps/2.4/canary.yaml
+```
+
+**Result**
+
+```text
 4:  name: front-v2
 8:  replicas: 1
 13:      track: canary
 23:        track: canary
 29:        - mkdir -p /www && echo v2 > /www/index.html && exec httpd -f -p 8080 -h /www
-root@practice-control-plane:~# k apply -f /opt/apps/2.4/canary.yaml
+```
+
+**Command**
+
+```bash
+k apply -f /opt/apps/2.4/canary.yaml
+```
+
+**Result**
+
+```text
 deployment.apps/front-v2 created
-root@practice-control-plane:~# k -n canary rollout status deploy front-v2
+```
+
+**Command**
+
+```bash
+k -n canary rollout status deploy front-v2
+```
+
+**Result**
+
+```text
 Waiting for deployment "front-v2" rollout to finish: 0 of 1 updated replicas are available...
 deployment "front-v2" successfully rolled out
-root@practice-control-plane:~# k -n canary get pods -l app=front -L track
+```
+
+**Command**
+
+```bash
+k -n canary get pods -l app=front -L track
+```
+
+**Result**
+
+```text
 NAME                        READY   STATUS    RESTARTS   AGE   TRACK
 front-v1-7947b7697b-68d26   1/1     Running   0          5s    stable
 front-v1-7947b7697b-mmz9f   1/1     Running   0          5s    stable
 front-v1-7947b7697b-wsdwf   1/1     Running   0          5s    stable
 front-v1-7947b7697b-zptth   1/1     Running   0          5s    stable
 front-v2-5979d6fffb-jc79k   1/1     Running   0          1s    canary
-root@practice-control-plane:~# for i in $(seq 1 20); do k -n canary exec client -- wget -qO- http://front; done | sort | uniq -c
+```
+
+**Command**
+
+```bash
+for i in $(seq 1 20); do k -n canary exec client -- wget -qO- http://front; done | sort | uniq -c
+```
+
+**Result**
+
+```text
      16 v1
       4 v2
 ```
@@ -344,8 +614,15 @@ Four of 20 requests reached v2 in the test run, exactly the fifth that the pod c
 
 </details>
 
-```console
-$ ./lab.sh task check 1.3.4
+**Command**
+
+```bash
+./lab.sh task check 1.3.4
+```
+
+**Result**
+
+```text
 == check task 1.3.4
   PASS  Deployment front-v2 has 1 ready pod labelled app=front, track=canary
   PASS  front-v1 keeps 4 ready pods
@@ -358,8 +635,15 @@ $ ./lab.sh task check 1.3.4
 
 **Time budget:** 5 minutes. **Host:** `practice-control-plane`.
 
-```console
-$ ./lab.sh task setup 1.3.5
+**Command**
+
+```bash
+./lab.sh task setup 1.3.5
+```
+
+**Result**
+
+```text
 == setup task 1.3.5
 Pulled: registry.practice:5000/charts/webapp:0.1.0
 Digest: sha256:c3e28adbe840a3d0a19966f3ca79ada291977947ad625d5e7886c4cc4bd8e984
@@ -378,12 +662,29 @@ version: 0.1.0
 
 Read the chart's defaults first, because the names to set come from its `values.yaml`, and every chart names them differently:
 
-```console
-root@practice-control-plane:~# helm show values oci://registry.practice:5000/charts/webapp --version 0.1.0 --plain-http 2>/dev/null | grep -E '^replicaCount|^  type:|^  port:'
+**Command**
+
+```bash
+helm show values oci://registry.practice:5000/charts/webapp --version 0.1.0 --plain-http 2>/dev/null | grep -E '^replicaCount|^  type:|^  port:'
+```
+
+**Result**
+
+```text
 replicaCount: 1
   type: ClusterIP
   port: 80
-root@practice-control-plane:~# helm -n helm-shop install shop oci://registry.practice:5000/charts/webapp --version 0.1.0 --plain-http --set replicaCount=2 --set service.type=NodePort
+```
+
+**Command**
+
+```bash
+helm -n helm-shop install shop oci://registry.practice:5000/charts/webapp --version 0.1.0 --plain-http --set replicaCount=2 --set service.type=NodePort
+```
+
+**Result**
+
+```text
 Pulled: registry.practice:5000/charts/webapp:0.1.0
 Digest: sha256:c3e28adbe840a3d0a19966f3ca79ada291977947ad625d5e7886c4cc4bd8e984
 NAME: shop
@@ -393,10 +694,30 @@ STATUS: deployed
 REVISION: 1
 DESCRIPTION: Install complete
 ...
-root@practice-control-plane:~# helm -n helm-shop list
+```
+
+**Command**
+
+```bash
+helm -n helm-shop list
+```
+
+**Result**
+
+```text
 NAME	NAMESPACE	REVISION	UPDATED                                	STATUS  	CHART       	APP VERSION
 shop	helm-shop	1       	2026-11-20 10:56:07.101458693 +0000 UTC	deployed	webapp-0.1.0	1.27-alpine
-root@practice-control-plane:~# k -n helm-shop get deploy,svc
+```
+
+**Command**
+
+```bash
+k -n helm-shop get deploy,svc
+```
+
+**Result**
+
+```text
 NAME                          READY   UP-TO-DATE   AVAILABLE   AGE
 deployment.apps/shop-webapp   2/2     2            2           1s
 
@@ -408,8 +729,15 @@ service/shop-webapp   NodePort   10.105.191.104   <none>        80:32532/TCP   1
 
 </details>
 
-```console
-$ ./lab.sh task check 1.3.5
+**Command**
+
+```bash
+./lab.sh task check 1.3.5
+```
+
+**Result**
+
+```text
 == check task 1.3.5
   PASS  release shop in helm-shop is deployed from chart webapp 0.1.0
   PASS  its Deployment has 2 ready replicas
@@ -421,8 +749,15 @@ $ ./lab.sh task check 1.3.5
 
 **Time budget:** 7 minutes. **Host:** `practice-control-plane`.
 
-```console
-$ ./lab.sh task setup 1.3.6
+**Command**
+
+```bash
+./lab.sh task setup 1.3.6
+```
+
+**Result**
+
+```text
 == setup task 1.3.6
 NAME                           READY   STATUS         RESTARTS   AGE
 blog-webapp-5b77b696fc-fpllj   1/1     Running        0          6s
@@ -436,18 +771,55 @@ blog-webapp-777cbcdb9d-rkhg4   0/1     ErrImagePull   0          5s
 
 `helm get values` shows what an upgrade set, which tells you what went wrong:
 
-```console
-root@practice-control-plane:~# helm -n helm-blog history blog
+**Command**
+
+```bash
+helm -n helm-blog history blog
+```
+
+**Result**
+
+```text
 REVISION	UPDATED                 	STATUS    	CHART       	APP VERSION	DESCRIPTION
 1       	Fri Nov 20 10:45:31 2026	superseded	webapp-0.1.0	1.27-alpine	Install complete
 2       	Fri Nov 20 10:45:32 2026	deployed  	webapp-0.1.0	1.27-alpine	Upgrade complete
-root@practice-control-plane:~# helm -n helm-blog get values blog --revision 2
+```
+
+**Command**
+
+```bash
+helm -n helm-blog get values blog --revision 2
+```
+
+**Result**
+
+```text
 USER-SUPPLIED VALUES:
 image:
   tag: 1.27-alpne
-root@practice-control-plane:~# helm -n helm-blog rollback blog 1
+```
+
+**Command**
+
+```bash
+helm -n helm-blog rollback blog 1
+```
+
+**Result**
+
+```text
 Rollback was a success! Happy Helming!
-root@practice-control-plane:~# helm -n helm-blog upgrade blog oci://registry.practice:5000/charts/webapp --version 0.2.0 --plain-http --reuse-values --set replicaCount=3
+```
+
+**Command**
+
+```bash
+helm -n helm-blog upgrade blog oci://registry.practice:5000/charts/webapp --version 0.2.0 --plain-http --reuse-values --set replicaCount=3
+```
+
+**Result**
+
+```text
 Pulled: registry.practice:5000/charts/webapp:0.2.0
 Digest: sha256:e429001804a82b1c104e38c12e0cf294e94dc110037ff63fec6d5c56285b3e6c
 Release "blog" has been upgraded. Happy Helming!
@@ -458,10 +830,30 @@ STATUS: deployed
 REVISION: 4
 DESCRIPTION: Upgrade complete
 ...
-root@practice-control-plane:~# k -n helm-blog rollout status deploy blog-webapp
+```
+
+**Command**
+
+```bash
+k -n helm-blog rollout status deploy blog-webapp
+```
+
+**Result**
+
+```text
 ...
 deployment "blog-webapp" successfully rolled out
-root@practice-control-plane:~# helm -n helm-blog history blog
+```
+
+**Command**
+
+```bash
+helm -n helm-blog history blog
+```
+
+**Result**
+
+```text
 REVISION	UPDATED                 	STATUS    	CHART       	APP VERSION	DESCRIPTION
 1       	Fri Nov 20 10:45:31 2026	superseded	webapp-0.1.0	1.27-alpine	Install complete
 2       	Fri Nov 20 10:45:32 2026	superseded	webapp-0.1.0	1.27-alpine	Upgrade complete
@@ -473,8 +865,15 @@ Helm reported revision 2 as `deployed` although its pods never started, because 
 
 </details>
 
-```console
-$ ./lab.sh task check 1.3.6
+**Command**
+
+```bash
+./lab.sh task check 1.3.6
+```
+
+**Result**
+
+```text
 == check task 1.3.6
   PASS  the latest revision of blog is deployed from chart webapp 0.2.0
   PASS  Deployment blog-webapp has 3 ready replicas
@@ -487,8 +886,15 @@ $ ./lab.sh task check 1.3.6
 
 **Time budget:** 6 minutes. **Host:** `practice-control-plane`.
 
-```console
-$ ./lab.sh task setup 1.3.7
+**Command**
+
+```bash
+./lab.sh task setup 1.3.7
+```
+
+**Result**
+
+```text
 == setup task 1.3.7
 NAME   	NAMESPACE	REVISION	UPDATED                                	STATUS  	CHART       	APP VERSION
 cache  	helm-ops 	1       	2026-11-20 10:52:26.363165592 +0000 UTC	failed  	webapp-0.1.0	1.27-alpine
@@ -506,15 +912,52 @@ reports	helm-ops 	1       	2026-11-20 10:52:26.217139703 +0000 UTC	deployed	weba
 <details>
 <summary>Solution</summary>
 
-```console
-root@practice-control-plane:~# helm -n helm-ops uninstall old-api
+**Command**
+
+```bash
+helm -n helm-ops uninstall old-api
+```
+
+**Result**
+
+```text
 release "old-api" uninstalled
-root@practice-control-plane:~# helm -n helm-ops list --failed
+```
+
+**Command**
+
+```bash
+helm -n helm-ops list --failed
+```
+
+**Result**
+
+```text
 NAME 	NAMESPACE	REVISION	UPDATED                                	STATUS	CHART       	APP VERSION
 cache	helm-ops 	1       	2026-11-20 10:52:26.363165592 +0000 UTC	failed	webapp-0.1.0	1.27-alpine
-root@practice-control-plane:~# helm -n helm-ops uninstall cache
+```
+
+**Command**
+
+```bash
+helm -n helm-ops uninstall cache
+```
+
+**Result**
+
+```text
 release "cache" uninstalled
-root@practice-control-plane:~# helm -n helm-ops install metrics-ui oci://registry.practice:5000/charts/webapp --version 0.2.0 --plain-http -f /opt/apps/2.7/values.yaml
+```
+
+**Command**
+
+```bash
+helm -n helm-ops install metrics-ui oci://registry.practice:5000/charts/webapp --version 0.2.0 --plain-http -f /opt/apps/2.7/values.yaml
+```
+
+**Result**
+
+```text
 Pulled: registry.practice:5000/charts/webapp:0.2.0
 Digest: sha256:e429001804a82b1c104e38c12e0cf294e94dc110037ff63fec6d5c56285b3e6c
 NAME: metrics-ui
@@ -524,10 +967,30 @@ STATUS: deployed
 REVISION: 1
 DESCRIPTION: Install complete
 ...
-root@practice-control-plane:~# k -n helm-ops rollout status deploy metrics-ui-webapp
+```
+
+**Command**
+
+```bash
+k -n helm-ops rollout status deploy metrics-ui-webapp
+```
+
+**Result**
+
+```text
 ...
 deployment "metrics-ui-webapp" successfully rolled out
-root@practice-control-plane:~# helm -n helm-ops list
+```
+
+**Command**
+
+```bash
+helm -n helm-ops list
+```
+
+**Result**
+
+```text
 NAME      	NAMESPACE	REVISION	UPDATED                                	STATUS  	CHART       	APP VERSION
 metrics-ui	helm-ops 	1       	2026-11-20 10:52:42.168351479 +0000 UTC	deployed	webapp-0.2.0	1.28-alpine
 reports   	helm-ops 	1       	2026-11-20 10:52:26.217139703 +0000 UTC	deployed	webapp-0.1.0	1.27-alpine
@@ -537,8 +1000,15 @@ The release `cache` failed because its install used `--wait` with an image tag t
 
 </details>
 
-```console
-$ ./lab.sh task check 1.3.7
+**Command**
+
+```bash
+./lab.sh task check 1.3.7
+```
+
+**Result**
+
+```text
 == check task 1.3.7
   PASS  release old-api is gone
   PASS  no release in helm-ops is in the failed state
@@ -552,8 +1022,15 @@ $ ./lab.sh task check 1.3.7
 
 **Time budget:** 8 minutes. **Host:** `practice-control-plane`.
 
-```console
-$ ./lab.sh task setup 1.3.8
+**Command**
+
+```bash
+./lab.sh task setup 1.3.8
+```
+
+**Result**
+
+```text
 == setup task 1.3.8
 /opt/apps/2.8/base/deployment.yaml
 /opt/apps/2.8/base/service.yaml
@@ -567,9 +1044,27 @@ $ ./lab.sh task setup 1.3.8
 
 The overlay is the `kustomization.yaml` from the concept section. `includeTemplates: true` puts the label into the pod template as well, while plain `labels` without it touch only the objects' own metadata. Render it first and read the result, then apply:
 
-```console
-root@practice-control-plane:~# cd /opt/apps/2.8/overlays/prod
-root@practice-control-plane:~# k kustomize . | grep -E 'name:|namespace:|env:|replicas:|image:'
+**Command**
+
+```bash
+cd /opt/apps/2.8/overlays/prod
+```
+
+**Result**
+
+```text
+No output.
+```
+
+**Command**
+
+```bash
+k kustomize . | grep -E 'name:|namespace:|env:|replicas:|image:'
+```
+
+**Result**
+
+```text
     env: prod
   name: prod-web
   namespace: kust-prod
@@ -580,13 +1075,43 @@ root@practice-control-plane:~# k kustomize . | grep -E 'name:|namespace:|env:|re
         env: prod
       - image: nginx:1.28-alpine
         name: nginx
-root@practice-control-plane:~# k apply -k .
+```
+
+**Command**
+
+```bash
+k apply -k .
+```
+
+**Result**
+
+```text
 service/prod-web created
 deployment.apps/prod-web created
-root@practice-control-plane:~# k -n kust-prod rollout status deploy prod-web
+```
+
+**Command**
+
+```bash
+k -n kust-prod rollout status deploy prod-web
+```
+
+**Result**
+
+```text
 ...
 deployment "prod-web" successfully rolled out
-root@practice-control-plane:~# k -n kust-prod get deploy,svc --show-labels
+```
+
+**Command**
+
+```bash
+k -n kust-prod get deploy,svc --show-labels
+```
+
+**Result**
+
+```text
 NAME                       READY   UP-TO-DATE   AVAILABLE   AGE   LABELS
 deployment.apps/prod-web   3/3     3            3           1s    env=prod
 
@@ -598,8 +1123,15 @@ service/prod-web   ClusterIP   10.101.162.227   <none>        80/TCP    1s    en
 
 </details>
 
-```console
-$ ./lab.sh task check 1.3.8
+**Command**
+
+```bash
+./lab.sh task check 1.3.8
+```
+
+**Result**
+
+```text
 == check task 1.3.8
   PASS  Deployment prod-web runs in kust-prod with 3 ready replicas
   PASS  it runs nginx:1.28-alpine
@@ -612,8 +1144,15 @@ $ ./lab.sh task check 1.3.8
 
 **Time budget:** 8 minutes. **Host:** `practice-control-plane`.
 
-```console
-$ ./lab.sh task setup 1.3.9
+**Command**
+
+```bash
+./lab.sh task setup 1.3.9
+```
+
+**Result**
+
+```text
 == setup task 1.3.9
 error: merging from generator &{0x318ba94db790 <nil>}: id resid.ResId{Gvk:resid.Gvk{Group:"", Version:"v1", Kind:"ConfigMap", isClusterScoped:false}, Name:"api-config", Namespace:""} exists; can not use behavior: 'unspecified', behavior must be merge or replace
 ```
@@ -625,11 +1164,51 @@ error: merging from generator &{0x318ba94db790 <nil>}: id resid.ResId{Gvk:resid.
 
 The build stops at the first error, so expect two rounds. The first error names the generator: the base already generates `api-config`, so the overlay's generator must say how to combine the two. The second, which appears after that fix, would be the patch: its `metadata.name` is `api-server`, and the base has only `api`:
 
-```console
-root@practice-control-plane:~# cd /opt/apps/2.9/overlays/staging
-root@practice-control-plane:~# sed -i 's/name: api-server/name: api/' limits.yaml
-root@practice-control-plane:~# sed -i '/^configMapGenerator:/,/MODE=staging/s/  literals:/  behavior: merge\n  literals:/' kustomization.yaml
-root@practice-control-plane:~# cat kustomization.yaml
+**Command**
+
+```bash
+cd /opt/apps/2.9/overlays/staging
+```
+
+**Result**
+
+```text
+No output.
+```
+
+**Command**
+
+```bash
+sed -i 's/name: api-server/name: api/' limits.yaml
+```
+
+**Result**
+
+```text
+No output.
+```
+
+**Command**
+
+```bash
+sed -i '/^configMapGenerator:/,/MODE=staging/s/  literals:/  behavior: merge\n  literals:/' kustomization.yaml
+```
+
+**Result**
+
+```text
+No output.
+```
+
+**Command**
+
+```bash
+cat kustomization.yaml
+```
+
+**Result**
+
+```text
 resources:
 - ../../base
 namespace: kust-staging
@@ -641,18 +1220,59 @@ configMapGenerator:
   - MODE=staging
 patches:
 - path: limits.yaml
-root@practice-control-plane:~# k kustomize . > /opt/apps/2.9/staging.yaml
-root@practice-control-plane:~# grep -E 'MODE|name: staging|memory' /opt/apps/2.9/staging.yaml
+```
+
+**Command**
+
+```bash
+k kustomize . > /opt/apps/2.9/staging.yaml
+```
+
+**Result**
+
+```text
+No output.
+```
+
+**Command**
+
+```bash
+grep -E 'MODE|name: staging|memory' /opt/apps/2.9/staging.yaml
+```
+
+**Result**
+
+```text
   MODE: staging
   name: staging-api-config-7t6ch9d7dd
   name: staging-api
         - echo mode=$MODE; sleep 1d
             name: staging-api-config-7t6ch9d7dd
             memory: 64Mi
-root@practice-control-plane:~# k apply -k .
+```
+
+**Command**
+
+```bash
+k apply -k .
+```
+
+**Result**
+
+```text
 configmap/staging-api-config-7t6ch9d7dd created
 deployment.apps/staging-api created
-root@practice-control-plane:~# k -n kust-staging logs deploy/staging-api
+```
+
+**Command**
+
+```bash
+k -n kust-staging logs deploy/staging-api
+```
+
+**Result**
+
+```text
 mode=staging
 ```
 
@@ -660,8 +1280,15 @@ The ConfigMap's name ends with a hash of its content, `7t6ch9d7dd`, and Kustomiz
 
 </details>
 
-```console
-$ ./lab.sh task check 1.3.9
+**Command**
+
+```bash
+./lab.sh task check 1.3.9
+```
+
+**Result**
+
+```text
 == check task 1.3.9
   PASS  Deployment staging-api in kust-staging has a limit of 64Mi memory
   PASS  its pod logs mode=staging
@@ -673,8 +1300,15 @@ $ ./lab.sh task check 1.3.9
 
 **Time budget:** 5 minutes. **Host:** `practice-control-plane`.
 
-```console
-$ ./lab.sh task setup 1.3.10
+**Command**
+
+```bash
+./lab.sh task setup 1.3.10
+```
+
+**Result**
+
+```text
 == setup task 1.3.10
 NAME             DESIRED   CURRENT   READY   AGE
 api-776fc4695b   2         2         2       1s
@@ -687,32 +1321,129 @@ api-776fc4695b   2         2         2       1s
 
 Pause first, then change, then resume. While the Deployment stays paused, the template changes and no ReplicaSet appears:
 
-```console
-root@practice-control-plane:~# k -n paused rollout pause deploy api
+**Command**
+
+```bash
+k -n paused rollout pause deploy api
+```
+
+**Result**
+
+```text
 deployment.apps/api paused
-root@practice-control-plane:~# k -n paused set image deploy/api nginx=nginx:1.28-alpine
+```
+
+**Command**
+
+```bash
+k -n paused set image deploy/api nginx=nginx:1.28-alpine
+```
+
+**Result**
+
+```text
 deployment.apps/api image updated
-root@practice-control-plane:~# k -n paused set env deploy/api TIER=backend
+```
+
+**Command**
+
+```bash
+k -n paused set env deploy/api TIER=backend
+```
+
+**Result**
+
+```text
 deployment.apps/api env updated
-root@practice-control-plane:~# k -n paused set resources deploy/api --limits=memory=128Mi
+```
+
+**Command**
+
+```bash
+k -n paused set resources deploy/api --limits=memory=128Mi
+```
+
+**Result**
+
+```text
 deployment.apps/api resource requirements updated
-root@practice-control-plane:~# k -n paused annotate deploy api kubernetes.io/change-cause='nginx 1.28, tier and limit'
+```
+
+**Command**
+
+```bash
+k -n paused annotate deploy api kubernetes.io/change-cause='nginx 1.28, tier and limit'
+```
+
+**Result**
+
+```text
 deployment.apps/api annotated
-root@practice-control-plane:~# k -n paused get rs
+```
+
+**Command**
+
+```bash
+k -n paused get rs
+```
+
+**Result**
+
+```text
 NAME             DESIRED   CURRENT   READY   AGE
 api-776fc4695b   2         2         2       1s
-root@practice-control-plane:~# k -n paused rollout resume deploy api
+```
+
+**Command**
+
+```bash
+k -n paused rollout resume deploy api
+```
+
+**Result**
+
+```text
 deployment.apps/api resumed
-root@practice-control-plane:~# k -n paused rollout status deploy api
+```
+
+**Command**
+
+```bash
+k -n paused rollout status deploy api
+```
+
+**Result**
+
+```text
 ...
 deployment "api" successfully rolled out
-root@practice-control-plane:~# k -n paused rollout history deploy api
+```
+
+**Command**
+
+```bash
+k -n paused rollout history deploy api
+```
+
+**Result**
+
+```text
 deployment.apps/api 
 REVISION  CHANGE-CAUSE
 1         <none>
 2         nginx 1.28, tier and limit
 
-root@practice-control-plane:~# k -n paused get rs
+```
+
+**Command**
+
+```bash
+k -n paused get rs
+```
+
+**Result**
+
+```text
 NAME             DESIRED   CURRENT   READY   AGE
 api-776fc4695b   0         0         0       3s
 api-c95d5bd89    2         2         2       2s
@@ -722,8 +1453,15 @@ The history copies the Deployment's `change-cause` annotation into the new Repli
 
 </details>
 
-```console
-$ ./lab.sh task check 1.3.10
+**Command**
+
+```bash
+./lab.sh task check 1.3.10
+```
+
+**Result**
+
+```text
 == check task 1.3.10
   PASS  Deployment api: nginx:1.28-alpine, TIER=backend, memory limit 128Mi
   PASS  the three changes made exactly one new ReplicaSet (revision 2)

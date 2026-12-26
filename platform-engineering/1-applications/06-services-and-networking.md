@@ -4,7 +4,7 @@
 
 **Before this module:** [module 1.4](04-observing-and-debugging-applications.md), whose readiness probes decide which pods a Service uses. The practice cluster runs ingress-nginx on NodePort 30080 and Calico, so NetworkPolicies take effect.
 
-Pods come and go, and each new pod gets a new IP address, so nothing should ever talk to a pod by its address. This module is about the stable names and addresses that sit in front of pods: Services inside the cluster, NodePorts and Ingress for traffic from outside, and NetworkPolicies that decide which pods may talk at all. It has ten tasks and takes about 1 hour 20 minutes.
+A pod IP changes when Kubernetes replaces the pod, so clients need a stable way to find the app instead. A Service gives a changing set of pods one name inside the cluster; a NodePort or Ingress can bring outside traffic in. NetworkPolicies add a separate control: they decide which pods may communicate. This module has ten tasks and takes about 1 hour 20 minutes.
 
 ## The module in one table
 
@@ -108,8 +108,15 @@ NetworkPolicies only allow and never deny because allow-lists add up safely: a n
 
 **Time budget:** 3 minutes. **Host:** `practice-control-plane`.
 
-```console
-$ ./lab.sh task setup 1.6.1
+**Command**
+
+```bash
+./lab.sh task setup 1.6.1
+```
+
+**Result**
+
+```text
 == setup task 1.6.1
 NAME                      READY   UP-TO-DATE   AVAILABLE   AGE
 deployment.apps/catalog   3/3     3            3           1s
@@ -128,16 +135,43 @@ pod/client                     1/1     Running   0          1s
 
 `kubectl expose` copies the Deployment's selector into the Service, which saves typing and avoids a selector typo:
 
-```console
-root@practice-control-plane:~# k -n svc-basic expose deploy catalog --port=80 --target-port=8080
+**Command**
+
+```bash
+k -n svc-basic expose deploy catalog --port=80 --target-port=8080
+```
+
+**Result**
+
+```text
 service/catalog exposed
-root@practice-control-plane:~# k -n svc-basic get svc,endpointslice
+```
+
+**Command**
+
+```bash
+k -n svc-basic get svc,endpointslice
+```
+
+**Result**
+
+```text
 NAME              TYPE        CLUSTER-IP     EXTERNAL-IP   PORT(S)   AGE
 service/catalog   ClusterIP   10.97.72.222   <none>        80/TCP    0s
 
 NAME                                           ADDRESSTYPE   PORTS   ENDPOINTS                                      AGE
 endpointslice.discovery.k8s.io/catalog-wsnrm   IPv4          8080    10.244.135.159,10.244.135.161,10.244.135.160   0s
-root@practice-control-plane:~# k -n svc-basic exec client -- wget -qO- http://catalog.svc-basic.svc.cluster.local
+```
+
+**Command**
+
+```bash
+k -n svc-basic exec client -- wget -qO- http://catalog.svc-basic.svc.cluster.local
+```
+
+**Result**
+
+```text
 catalog
 ```
 
@@ -145,8 +179,15 @@ The Service shows port 80, and its EndpointSlice shows the pods' port 8080 with 
 
 </details>
 
-```console
-$ ./lab.sh task check 1.6.1
+**Command**
+
+```bash
+./lab.sh task check 1.6.1
+```
+
+**Result**
+
+```text
 == check task 1.6.1
   PASS  Service catalog is a ClusterIP on port 80 to target port 8080
   PASS  the Service has 3 endpoints
@@ -158,8 +199,15 @@ $ ./lab.sh task check 1.6.1
 
 **Time budget:** 4 minutes. **Host:** `practice-control-plane`.
 
-```console
-$ ./lab.sh task setup 1.6.2
+**Command**
+
+```bash
+./lab.sh task setup 1.6.2
+```
+
+**Result**
+
+```text
 == setup task 1.6.2
 Waiting for deployment "web" rollout to finish: 0 of 2 updated replicas are available...
 Waiting for deployment "web" rollout to finish: 1 of 2 updated replicas are available...
@@ -173,9 +221,27 @@ deployment "web" successfully rolled out
 
 `kubectl expose` has no flag for the node port, and `kubectl create service nodeport` has one but guesses the selector from the Service's name. So generate with `create service`, then fix the selector in the file:
 
-```console
-root@practice-control-plane:~# k -n svc-nodeport create service nodeport web-np --tcp=80:80 --node-port=30100 $do > /opt/apps/5.2-svc.yaml
-root@practice-control-plane:~# grep -A2 selector /opt/apps/5.2-svc.yaml
+**Command**
+
+```bash
+k -n svc-nodeport create service nodeport web-np --tcp=80:80 --node-port=30100 $do > /opt/apps/5.2-svc.yaml
+```
+
+**Result**
+
+```text
+No output.
+```
+
+**Command**
+
+```bash
+grep -A2 selector /opt/apps/5.2-svc.yaml
+```
+
+**Result**
+
+```text
   selector:
     app: web-np
   type: NodePort
@@ -183,16 +249,53 @@ root@practice-control-plane:~# grep -A2 selector /opt/apps/5.2-svc.yaml
 
 Change `app: web-np` to `app: web` with `vim`, then apply:
 
-```console
-root@practice-control-plane:~# k apply -f /opt/apps/5.2-svc.yaml
+**Command**
+
+```bash
+k apply -f /opt/apps/5.2-svc.yaml
+```
+
+**Result**
+
+```text
 service/web-np created
-root@practice-control-plane:~# k -n svc-nodeport get svc web-np
+```
+
+**Command**
+
+```bash
+k -n svc-nodeport get svc web-np
+```
+
+**Result**
+
+```text
 NAME     TYPE       CLUSTER-IP       EXTERNAL-IP   PORT(S)        AGE
 web-np   NodePort   10.103.181.158   <none>        80:30100/TCP   0s
-root@practice-control-plane:~# k -n svc-nodeport get endpointslice
+```
+
+**Command**
+
+```bash
+k -n svc-nodeport get endpointslice
+```
+
+**Result**
+
+```text
 NAME           ADDRESSTYPE   PORTS   ENDPOINTS                       AGE
 web-np-tkbhx   IPv4          80      10.244.135.135,10.244.135.147   0s
-root@practice-control-plane:~# curl -s http://$(k get node practice-worker -o jsonpath='{.status.addresses[0].address}'):30100 | grep title
+```
+
+**Command**
+
+```bash
+curl -s http://$(k get node practice-worker -o jsonpath='{.status.addresses[0].address}'):30100 | grep title
+```
+
+**Result**
+
+```text
 <title>Welcome to nginx!</title>
 ```
 
@@ -200,8 +303,15 @@ root@practice-control-plane:~# curl -s http://$(k get node practice-worker -o js
 
 </details>
 
-```console
-$ ./lab.sh task check 1.6.2
+**Command**
+
+```bash
+./lab.sh task check 1.6.2
+```
+
+**Result**
+
+```text
 == check task 1.6.2
   PASS  Service web-np is a NodePort on 30100, port 80
   PASS  nginx answers on practice-worker's address, port 30100
@@ -237,17 +347,64 @@ spec:
     targetPort: metrics
 ```
 
-```console
-root@practice-control-plane:~# k -n svc-ports get deploy shop -o jsonpath='{.spec.template.spec.containers[0].ports}{"\n"}'
+**Command**
+
+```bash
+k -n svc-ports get deploy shop -o jsonpath='{.spec.template.spec.containers[0].ports}{"\n"}'
+```
+
+**Result**
+
+```text
 [{"containerPort":8080,"name":"http","protocol":"TCP"},{"containerPort":9090,"name":"metrics","protocol":"TCP"}]
-root@practice-control-plane:~# k apply -f /opt/apps/5.3/svc.yaml
+```
+
+**Command**
+
+```bash
+k apply -f /opt/apps/5.3/svc.yaml
+```
+
+**Result**
+
+```text
 service/shop created
-root@practice-control-plane:~# k -n svc-ports get endpointslice
+```
+
+**Command**
+
+```bash
+k -n svc-ports get endpointslice
+```
+
+**Result**
+
+```text
 NAME         ADDRESSTYPE   PORTS       ENDPOINTS                       AGE
 shop-lbkpk   IPv4          8080,9090   10.244.135.165,10.244.135.166   0s
-root@practice-control-plane:~# k -n svc-ports exec client -- wget -qO- http://shop
+```
+
+**Command**
+
+```bash
+k -n svc-ports exec client -- wget -qO- http://shop
+```
+
+**Result**
+
+```text
 shop
-root@practice-control-plane:~# k -n svc-ports exec client -- wget -qO- http://shop:9090
+```
+
+**Command**
+
+```bash
+k -n svc-ports exec client -- wget -qO- http://shop:9090
+```
+
+**Result**
+
+```text
 orders_total 42
 ```
 
@@ -255,8 +412,15 @@ The EndpointSlice resolved both names to numbers, `8080,9090`, which confirms th
 
 </details>
 
-```console
-$ ./lab.sh task check 1.6.3
+**Command**
+
+```bash
+./lab.sh task check 1.6.3
+```
+
+**Result**
+
+```text
 == check task 1.6.3
   PASS  Service shop has port http 80 and port metrics 9090, both by the container's port names
   PASS  client gets 'shop' from http://shop
@@ -268,8 +432,15 @@ $ ./lab.sh task check 1.6.3
 
 **Time budget:** 6 minutes. **Host:** `practice-control-plane`.
 
-```console
-$ ./lab.sh task setup 1.6.4
+**Command**
+
+```bash
+./lab.sh task setup 1.6.4
+```
+
+**Result**
+
+```text
 == setup task 1.6.4
 NAME    CONTROLLER             PARAMETERS   AGE
 nginx   k8s.io/ingress-nginx   <none>       38m
@@ -284,10 +455,27 @@ ingress-nginx-controller   NodePort   10.105.118.132   <none>        80:30080/TC
 
 `kubectl create ingress` writes the rules in one line each, and the `*` at the end of a path makes it a `Prefix` match:
 
-```console
-root@practice-control-plane:~# k -n ing-shop create ingress shop --class=nginx --rule='shop.ckad.local/*=web:80' --rule='shop.ckad.local/api*=api:80'
+**Command**
+
+```bash
+k -n ing-shop create ingress shop --class=nginx --rule='shop.ckad.local/*=web:80' --rule='shop.ckad.local/api*=api:80'
+```
+
+**Result**
+
+```text
 ingress.networking.k8s.io/shop created
-root@practice-control-plane:~# k -n ing-shop get ingress shop -o yaml | grep -A20 '^spec:'
+```
+
+**Command**
+
+```bash
+k -n ing-shop get ingress shop -o yaml | grep -A20 '^spec:'
+```
+
+**Result**
+
+```text
 spec:
   ingressClassName: nginx
   rules:
@@ -309,9 +497,29 @@ spec:
         path: /api
         pathType: Prefix
 status:
-root@practice-control-plane:~# curl -s -H 'Host: shop.ckad.local' http://$(k get node practice-worker -o jsonpath='{.status.addresses[0].address}'):30080/
+```
+
+**Command**
+
+```bash
+curl -s -H 'Host: shop.ckad.local' http://$(k get node practice-worker -o jsonpath='{.status.addresses[0].address}'):30080/
+```
+
+**Result**
+
+```text
 web
-root@practice-control-plane:~# curl -s -H 'Host: shop.ckad.local' http://$(k get node practice-worker -o jsonpath='{.status.addresses[0].address}'):30080/api/orders
+```
+
+**Command**
+
+```bash
+curl -s -H 'Host: shop.ckad.local' http://$(k get node practice-worker -o jsonpath='{.status.addresses[0].address}'):30080/api/orders
+```
+
+**Result**
+
+```text
 orders
 ```
 
@@ -319,8 +527,15 @@ nginx picks the longest matching prefix, so `/api/orders` goes to `api` although
 
 </details>
 
-```console
-$ ./lab.sh task check 1.6.4
+**Command**
+
+```bash
+./lab.sh task check 1.6.4
+```
+
+**Result**
+
+```text
 == check task 1.6.4
   PASS  Ingress shop uses class nginx and host shop.ckad.local
   PASS  shop.ckad.local/ answers web
@@ -333,8 +548,15 @@ $ ./lab.sh task check 1.6.4
 
 **Time budget:** 6 minutes. **Host:** `practice-control-plane`.
 
-```console
-$ ./lab.sh task setup 1.6.5
+**Command**
+
+```bash
+./lab.sh task setup 1.6.5
+```
+
+**Result**
+
+```text
 == setup task 1.6.5
 NAME                              CLASS            HOSTS                             ADDRESS   PORTS   AGE
 ingress.networking.k8s.io/sites   nginx-internal   blog.ckad.local,docs.ckad.local             80      1s
@@ -351,11 +573,28 @@ service/docs   ClusterIP   10.107.8.188    <none>        8000/TCP   1s
 
 Compare the Ingress with what exists: the class it names, and the ports of the Services it points to:
 
-```console
-root@practice-control-plane:~# k get ingressclass
+**Command**
+
+```bash
+k get ingressclass
+```
+
+**Result**
+
+```text
 NAME    CONTROLLER             PARAMETERS   AGE
 nginx   k8s.io/ingress-nginx   <none>       28m
-root@practice-control-plane:~# k -n ing-hosts describe ingress sites | grep -A6 Rules
+```
+
+**Command**
+
+```bash
+k -n ing-hosts describe ingress sites | grep -A6 Rules
+```
+
+**Result**
+
+```text
 Rules:
   Host             Path  Backends
   ----             ----  --------
@@ -367,10 +606,27 @@ Rules:
 
 The class `nginx-internal` doesn't exist, and `docs:http ()` shows a backend without endpoints, because Service `docs` names its port `web`, not `http`. One JSON patch fixes both:
 
-```console
-root@practice-control-plane:~# k -n ing-hosts patch ingress sites --type=json -p '[{"op":"replace","path":"/spec/ingressClassName","value":"nginx"},{"op":"replace","path":"/spec/rules/1/http/paths/0/backend/service/port","value":{"name":"web"}}]'
+**Command**
+
+```bash
+k -n ing-hosts patch ingress sites --type=json -p '[{"op":"replace","path":"/spec/ingressClassName","value":"nginx"},{"op":"replace","path":"/spec/rules/1/http/paths/0/backend/service/port","value":{"name":"web"}}]'
+```
+
+**Result**
+
+```text
 ingress.networking.k8s.io/sites patched
-root@practice-control-plane:~# k -n ing-hosts describe ingress sites | grep -A6 Rules
+```
+
+**Command**
+
+```bash
+k -n ing-hosts describe ingress sites | grep -A6 Rules
+```
+
+**Result**
+
+```text
 Rules:
   Host             Path  Backends
   ----             ----  --------
@@ -378,7 +634,17 @@ Rules:
                    /   blog:80 (10.244.135.170:8080)
   docs.ckad.local  
                    /   docs:web (10.244.135.171:8080)
-root@practice-control-plane:~# curl -s -H 'Host: docs.ckad.local' http://$(k get node practice-worker -o jsonpath='{.status.addresses[0].address}'):30080/
+```
+
+**Command**
+
+```bash
+curl -s -H 'Host: docs.ckad.local' http://$(k get node practice-worker -o jsonpath='{.status.addresses[0].address}'):30080/
+```
+
+**Result**
+
+```text
 docs
 ```
 
@@ -386,8 +652,15 @@ docs
 
 </details>
 
-```console
-$ ./lab.sh task check 1.6.5
+**Command**
+
+```bash
+./lab.sh task check 1.6.5
+```
+
+**Result**
+
+```text
 == check task 1.6.5
   PASS  blog.ckad.local answers blog
   PASS  docs.ckad.local answers docs
@@ -399,8 +672,15 @@ $ ./lab.sh task check 1.6.5
 
 **Time budget:** 6 minutes. **Host:** `practice-control-plane`.
 
-```console
-$ ./lab.sh task setup 1.6.6
+**Command**
+
+```bash
+./lab.sh task setup 1.6.6
+```
+
+**Result**
+
+```text
 == setup task 1.6.6
 NAME       READY   STATUS    RESTARTS   AGE   IP               NODE     NOMINATED NODE   READINESS GATES   LABELS
 backend    1/1     Running   0          1s    10.244.135.173   practice-worker   <none>           <none>            app=backend
@@ -449,14 +729,52 @@ spec:
       port: 8080
 ```
 
-```console
-root@practice-control-plane:~# k apply -f /opt/apps/5.6/netpol.yaml
+**Command**
+
+```bash
+k apply -f /opt/apps/5.6/netpol.yaml
+```
+
+**Result**
+
+```text
 networkpolicy.networking.k8s.io/default-deny-ingress created
 networkpolicy.networking.k8s.io/backend-allow-frontend created
-root@practice-control-plane:~# BACKEND=$(k -n np-app get pod backend -o jsonpath='{.status.podIP}')
-root@practice-control-plane:~# k -n np-app exec frontend -- wget -qO- -T 3 http://$BACKEND:8080
+```
+
+**Command**
+
+```bash
+BACKEND=$(k -n np-app get pod backend -o jsonpath='{.status.podIP}')
+```
+
+**Result**
+
+```text
+No output.
+```
+
+**Command**
+
+```bash
+k -n np-app exec frontend -- wget -qO- -T 3 http://$BACKEND:8080
+```
+
+**Result**
+
+```text
 backend
-root@practice-control-plane:~# k -n np-app exec other -- wget -qO- -T 3 http://$BACKEND:8080
+```
+
+**Command**
+
+```bash
+k -n np-app exec other -- wget -qO- -T 3 http://$BACKEND:8080
+```
+
+**Result**
+
+```text
 wget: download timed out
 command terminated with exit code 1
 ```
@@ -465,8 +783,15 @@ A blocked connection times out rather than failing at once, because Calico drops
 
 </details>
 
-```console
-$ ./lab.sh task check 1.6.6
+**Command**
+
+```bash
+./lab.sh task check 1.6.6
+```
+
+**Result**
+
+```text
 == check task 1.6.6
   PASS  NetworkPolicy default-deny-ingress selects every pod and allows no ingress
   PASS  frontend reaches backend on 8080
@@ -513,12 +838,39 @@ spec:
       port: 53
 ```
 
-```console
-root@practice-control-plane:~# k apply -f /opt/apps/5.7/netpol.yaml
+**Command**
+
+```bash
+k apply -f /opt/apps/5.7/netpol.yaml
+```
+
+**Result**
+
+```text
 networkpolicy.networking.k8s.io/app-egress created
-root@practice-control-plane:~# k -n np-egress exec app -- wget -qO- -T 3 http://db:5432
+```
+
+**Command**
+
+```bash
+k -n np-egress exec app -- wget -qO- -T 3 http://db:5432
+```
+
+**Result**
+
+```text
 db
-root@practice-control-plane:~# k -n np-egress exec app -- wget -qO- -T 3 http://partner.np-egress-other
+```
+
+**Command**
+
+```bash
+k -n np-egress exec app -- wget -qO- -T 3 http://partner.np-egress-other
+```
+
+**Result**
+
+```text
 wget: download timed out
 command terminated with exit code 1
 ```
@@ -527,8 +879,15 @@ The rule names the pod's port, 5432, not a Service port, because the policy acts
 
 </details>
 
-```console
-$ ./lab.sh task check 1.6.7
+**Command**
+
+```bash
+./lab.sh task check 1.6.7
+```
+
+**Result**
+
+```text
 == check task 1.6.7
   PASS  NetworkPolicy app-egress selects app=app and controls only egress
   PASS  app reaches the database by name: http://db:5432
@@ -541,8 +900,15 @@ $ ./lab.sh task check 1.6.7
 
 **Time budget:** 6 minutes. **Host:** `practice-control-plane`.
 
-```console
-$ ./lab.sh task setup 1.6.8
+**Command**
+
+```bash
+./lab.sh task setup 1.6.8
+```
+
+**Result**
+
+```text
 == setup task 1.6.8
 NAME            STATUS   AGE   LABELS
 np-dev          Active   2s    practice=task,kubernetes.io/metadata.name=np-dev,team=dev
@@ -576,16 +942,64 @@ spec:
       port: 9100
 ```
 
-```console
-root@practice-control-plane:~# k apply -f /opt/apps/5.8/netpol.yaml
+**Command**
+
+```bash
+k apply -f /opt/apps/5.8/netpol.yaml
+```
+
+**Result**
+
+```text
 networkpolicy.networking.k8s.io/allow-prometheus created
-root@practice-control-plane:~# EXPORTER=$(k -n np-metrics get pod exporter -o jsonpath='{.status.podIP}')
-root@practice-control-plane:~# k -n np-monitoring exec prometheus -- wget -qO- -T 3 http://$EXPORTER:9100
+```
+
+**Command**
+
+```bash
+EXPORTER=$(k -n np-metrics get pod exporter -o jsonpath='{.status.podIP}')
+```
+
+**Result**
+
+```text
+No output.
+```
+
+**Command**
+
+```bash
+k -n np-monitoring exec prometheus -- wget -qO- -T 3 http://$EXPORTER:9100
+```
+
+**Result**
+
+```text
 exporter
-root@practice-control-plane:~# k -n np-monitoring exec grafana -- wget -qO- -T 3 http://$EXPORTER:9100
+```
+
+**Command**
+
+```bash
+k -n np-monitoring exec grafana -- wget -qO- -T 3 http://$EXPORTER:9100
+```
+
+**Result**
+
+```text
 wget: download timed out
 command terminated with exit code 1
-root@practice-control-plane:~# k -n np-dev exec prometheus -- wget -qO- -T 3 http://$EXPORTER:9100
+```
+
+**Command**
+
+```bash
+k -n np-dev exec prometheus -- wget -qO- -T 3 http://$EXPORTER:9100
+```
+
+**Result**
+
+```text
 wget: download timed out
 command terminated with exit code 1
 ```
@@ -594,8 +1008,15 @@ With two entries instead, grafana would get in through the namespace entry, and 
 
 </details>
 
-```console
-$ ./lab.sh task check 1.6.8
+**Command**
+
+```bash
+./lab.sh task check 1.6.8
+```
+
+**Result**
+
+```text
 == check task 1.6.8
   PASS  NetworkPolicy allow-prometheus exists in np-metrics
   PASS  prometheus in np-monitoring reaches the exporter
@@ -608,8 +1029,15 @@ $ ./lab.sh task check 1.6.8
 
 **Time budget:** 6 minutes. **Host:** `practice-control-plane`.
 
-```console
-$ ./lab.sh task setup 1.6.9
+**Command**
+
+```bash
+./lab.sh task setup 1.6.9
+```
+
+**Result**
+
+```text
 == setup task 1.6.9
 NAME               POD-SELECTOR           AGE
 default-deny       <none>                 0s
@@ -624,11 +1052,28 @@ payments-ingress   app=payments           0s
 
 Read what each policy wants from a client. The egress policy needs `role=payments-client` on the sender, and the ingress policy on `payments` needs both `role=payments-client` and `env=prod`:
 
-```console
-root@practice-control-plane:~# k -n np-labels exec checkout -- wget -qO- -T 3 http://payments
+**Command**
+
+```bash
+k -n np-labels exec checkout -- wget -qO- -T 3 http://payments
+```
+
+**Result**
+
+```text
 wget: download timed out
 command terminated with exit code 1
-root@practice-control-plane:~# k -n np-labels describe netpol payments-clients payments-ingress | grep -A2 -E 'PodSelector|From|To'
+```
+
+**Command**
+
+```bash
+k -n np-labels describe netpol payments-clients payments-ingress | grep -A2 -E 'PodSelector|From|To'
+```
+
+**Result**
+
+```text
   PodSelector:     role=payments-client
   Not affecting ingress traffic
   Allowing egress traffic:
@@ -645,9 +1090,29 @@ root@practice-control-plane:~# k -n np-labels describe netpol payments-clients p
       PodSelector: env=prod,role=payments-client
   Not affecting egress traffic
   Policy Types: Ingress
-root@practice-control-plane:~# k -n np-labels label pod checkout role=payments-client env=prod
+```
+
+**Command**
+
+```bash
+k -n np-labels label pod checkout role=payments-client env=prod
+```
+
+**Result**
+
+```text
 pod/checkout labeled
-root@practice-control-plane:~# k -n np-labels exec checkout -- wget -qO- -T 3 http://payments
+```
+
+**Command**
+
+```bash
+k -n np-labels exec checkout -- wget -qO- -T 3 http://payments
+```
+
+**Result**
+
+```text
 payments
 ```
 
@@ -655,8 +1120,15 @@ The connection needs permission at both ends, which is why one label alone fails
 
 </details>
 
-```console
-$ ./lab.sh task check 1.6.9
+**Command**
+
+```bash
+./lab.sh task check 1.6.9
+```
+
+**Result**
+
+```text
 == check task 1.6.9
   PASS  checkout reaches http://payments
   PASS  stranger still does not
@@ -713,15 +1185,42 @@ spec:
         - containerPort: 8080
 ```
 
-```console
-root@practice-control-plane:~# k apply -f /opt/apps/5.10/db.yaml
+**Command**
+
+```bash
+k apply -f /opt/apps/5.10/db.yaml
+```
+
+**Result**
+
+```text
 service/db created
 statefulset.apps/db created
-root@practice-control-plane:~# k -n stateful rollout status sts db
+```
+
+**Command**
+
+```bash
+k -n stateful rollout status sts db
+```
+
+**Result**
+
+```text
 Waiting for 2 pods to be ready...
 Waiting for 1 pods to be ready...
 partitioned roll out complete: 2 new pods have been updated...
-root@practice-control-plane:~# k -n stateful exec client -- nslookup db.stateful.svc.cluster.local
+```
+
+**Command**
+
+```bash
+k -n stateful exec client -- nslookup db.stateful.svc.cluster.local
+```
+
+**Result**
+
+```text
 Server:		10.96.0.10
 Address:	10.96.0.10:53
 
@@ -730,7 +1229,17 @@ Address: 10.244.135.188
 Name:	db.stateful.svc.cluster.local
 Address: 10.244.135.189
 
-root@practice-control-plane:~# k -n stateful exec client -- wget -qO- http://db-1.db:8080
+```
+
+**Command**
+
+```bash
+k -n stateful exec client -- wget -qO- http://db-1.db:8080
+```
+
+**Result**
+
+```text
 db-1
 ```
 
@@ -738,8 +1247,15 @@ The Service name returns both pod addresses instead of one virtual IP, which is 
 
 </details>
 
-```console
-$ ./lab.sh task check 1.6.10
+**Command**
+
+```bash
+./lab.sh task check 1.6.10
+```
+
+**Result**
+
+```text
 == check task 1.6.10
   PASS  Service db is headless
   PASS  StatefulSet db has 2 ready pods and names db as its Service

@@ -86,13 +86,29 @@ The two paths aren't exclusive, because `istioctl manifest translate` turns an I
 
 ### 1. Create the throwaway cluster
 
-```console
-$ docker stats --no-stream --format '{{.Name}} {{.MemUsage}}' | grep k3d
+**Command**
+
+```bash
+docker stats --no-stream --format '{{.Name}} {{.MemUsage}}' | grep k3d
+```
+
+**Result**
+
+```text
 k3d-k8s-lab-serverlb 25.71MiB / 11.73GiB
 k3d-k8s-lab-server-0 3.237GiB / 11.73GiB
+```
 
-$ k3d cluster create istio-install-lab --image rancher/k3s:v1.31.5-k3s1 --no-lb \
+**Command**
+
+```bash
+k3d cluster create istio-install-lab --image rancher/k3s:v1.31.5-k3s1 --no-lb \
   --k3s-arg "--disable=traefik@server:0" --kubeconfig-switch-context=false --wait
+```
+
+**Result**
+
+```text
 INFO[0000] Prep: Network
 INFO[0000] Created network 'k3d-istio-install-lab'
 INFO[0000] Created image volume k3d-istio-install-lab-images
@@ -111,11 +127,29 @@ INFO[0005] Cluster 'istio-install-lab' created successfully!
 INFO[0005] You can now use it like this:
 kubectl config use-context k3d-istio-install-lab
 kubectl cluster-info
+```
 
-$ kubectl config current-context
+**Command**
+
+```bash
+kubectl config current-context
+```
+
+**Result**
+
+```text
 k3d-k8s-lab
+```
 
-$ kubectl --context k3d-istio-install-lab get nodes
+**Command**
+
+```bash
+kubectl --context k3d-istio-install-lab get nodes
+```
+
+**Result**
+
+```text
 NAME                             STATUS   ROLES    AGE   VERSION
 k3d-istio-install-lab-server-0   Ready    <none>   2s    v1.31.5+k3s1
 ```
@@ -130,20 +164,100 @@ The flags keep the new cluster small and out of the way:
 
 ### 2. Download istioctl 1.24.2
 
-```console
-$ OS=$(uname -s | tr '[:upper:]' '[:lower:]' | sed 's/darwin/osx/')
-$ ARCH=$(uname -m | sed 's/x86_64/amd64/;s/aarch64/arm64/')
-$ mkdir -p ~/.istioctl/1.24.2
-$ curl -fsSL "https://github.com/istio/istio/releases/download/1.24.2/istioctl-1.24.2-$OS-$ARCH.tar.gz" | tar xz -C ~/.istioctl/1.24.2
-$ IC=~/.istioctl/1.24.2/istioctl
-$ $IC version --remote=false
-client version: 1.24.2
+**Command**
 
-$ $IC profile list
+```bash
+OS=$(uname -s | tr '[:upper:]' '[:lower:]' | sed 's/darwin/osx/')
+```
+
+**Result**
+
+```text
+No output.
+```
+
+**Command**
+
+```bash
+ARCH=$(uname -m | sed 's/x86_64/amd64/;s/aarch64/arm64/')
+```
+
+**Result**
+
+```text
+No output.
+```
+
+**Command**
+
+```bash
+mkdir -p ~/.istioctl/1.24.2
+```
+
+**Result**
+
+```text
+No output.
+```
+
+**Command**
+
+```bash
+curl -fsSL "https://github.com/istio/istio/releases/download/1.24.2/istioctl-1.24.2-$OS-$ARCH.tar.gz" | tar xz -C ~/.istioctl/1.24.2
+```
+
+**Result**
+
+```text
+No output.
+```
+
+**Command**
+
+```bash
+IC=~/.istioctl/1.24.2/istioctl
+```
+
+**Result**
+
+```text
+No output.
+```
+
+**Command**
+
+```bash
+$IC version --remote=false
+```
+
+**Result**
+
+```text
+client version: 1.24.2
+```
+
+**Command**
+
+```bash
+$IC profile list
+```
+
+**Result**
+
+```text
 Error: unknown command "profile" for "istioctl"
 Run 'istioctl --help' for usage.
+```
 
-$ $IC verify-install
+**Command**
+
+```bash
+$IC verify-install
+```
+
+**Result**
+
+```text
 Error: unknown command "verify-install" for "istioctl"
 Run 'istioctl --help' for usage.
 ```
@@ -160,8 +274,15 @@ The variable `IC` keeps the path short, and it lives only in this terminal, so s
 
 ### 3. Check the cluster first
 
-```console
-$ $IC x precheck --context k3d-istio-install-lab
+**Command**
+
+```bash
+$IC x precheck --context k3d-istio-install-lab
+```
+
+**Result**
+
+```text
 ✔ No issues found when checking the cluster. Istio is safe to install or upgrade!
   To get started, check out https://istio.io/latest/docs/setup/getting-started/.
 ```
@@ -170,8 +291,15 @@ $ $IC x precheck --context k3d-istio-install-lab
 
 ### 4. Compare the profiles without installing anything
 
-```console
-$ curl -fsSL https://raw.githubusercontent.com/istio/istio/1.24.2/manifests/profiles/demo.yaml
+**Command**
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/istio/istio/1.24.2/manifests/profiles/demo.yaml
+```
+
+**Result**
+
+```yaml
 apiVersion: install.istio.io/v1alpha1
 kind: IstioOperator
 spec:
@@ -181,18 +309,36 @@ spec:
       enabled: true
   values:
     profile: demo
+```
 
-$ for p in minimal default demo ambient; do
+**Command**
+
+```bash
+for p in minimal default demo ambient; do
   printf '%-8s ' $p
   $IC manifest generate --set profile=$p 2>/dev/null | kubectl --context k3d-istio-install-lab create --dry-run=client -o name -f - 2>/dev/null | grep -E '^(deployment|daemonset)' | tr '\n' ' '
   echo
 done
+```
+
+**Result**
+
+```text
 minimal  deployment.apps/istiod
 default  deployment.apps/istio-ingressgateway deployment.apps/istiod
 demo     deployment.apps/istio-egressgateway deployment.apps/istio-ingressgateway deployment.apps/istiod
 ambient  daemonset.apps/istio-cni-node daemonset.apps/ztunnel deployment.apps/istiod
+```
 
-$ diff <($IC manifest generate --set profile=default 2>/dev/null) <($IC manifest generate --set profile=demo 2>/dev/null) | grep -E '^[<>] .*(accessLogFile|memory: )' | sort | uniq -c
+**Command**
+
+```bash
+diff <($IC manifest generate --set profile=default 2>/dev/null) <($IC manifest generate --set profile=demo 2>/dev/null) | grep -E '^[<>] .*(accessLogFile|memory: )' | sort | uniq -c
+```
+
+**Result**
+
+```text
    1 <             memory: 128Mi
    1 <             memory: 2048Mi
    1 >             memory: 100Mi
@@ -209,8 +355,15 @@ The diff, where lines with `<` come from `default` and lines with `>` from `demo
 
 ### 5. Install with an IstioOperator file
 
-```console
-$ cat platform-engineering/manifests/3.20-istio-operator.yaml
+**Command**
+
+```bash
+cat platform-engineering/manifests/3.20-istio-operator.yaml
+```
+
+**Result**
+
+```yaml
 # Module 3.20: an IstioOperator file for `istioctl install`. It is NOT applied with kubectl:
 # istioctl reads it, merges it over the profile, renders the charts and applies the result.
 # Use it only on the throwaway cluster istio-install-lab, never on k8s-lab.
@@ -249,13 +402,31 @@ spec:
           requests:
             cpu: 10m
             memory: 40Mi
+```
 
-$ $IC manifest generate -f platform-engineering/manifests/3.20-istio-operator.yaml | grep -nE 'accessLogFile|mode: REGISTRY_ONLY|holdApplicationUntilProxyStarts: true'
+**Command**
+
+```bash
+$IC manifest generate -f platform-engineering/manifests/3.20-istio-operator.yaml | grep -nE 'accessLogFile|mode: REGISTRY_ONLY|holdApplicationUntilProxyStarts: true'
+```
+
+**Result**
+
+```text
 17627:    accessLogFile: /dev/stdout
 17630:      holdApplicationUntilProxyStarts: true
 17636:      mode: REGISTRY_ONLY
+```
 
-$ time $IC install --context k3d-istio-install-lab -f platform-engineering/manifests/3.20-istio-operator.yaml -y
+**Command**
+
+```bash
+time $IC install --context k3d-istio-install-lab -f platform-engineering/manifests/3.20-istio-operator.yaml -y
+```
+
+**Result**
+
+```text
         |\
         | \
         |  \
@@ -279,12 +450,30 @@ WARNING: Istio 1.24.0 may be out of support (EOL) already: see https://istio.io/
 real	0m6.738s
 user	0m0.357s
 sys	0m0.057s
+```
 
-$ kubectl --context k3d-istio-install-lab -n istio-system get pods
+**Command**
+
+```bash
+kubectl --context k3d-istio-install-lab -n istio-system get pods
+```
+
+**Result**
+
+```text
 NAME                      READY   STATUS    RESTARTS   AGE
 istiod-75879f9bc6-sskj2   1/1     Running   0          6s
+```
 
-$ kubectl --context k3d-istio-install-lab -n istio-system get deploy istiod -o jsonpath='{.metadata.labels.helm\.sh/chart}{"\n"}'
+**Command**
+
+```bash
+kubectl --context k3d-istio-install-lab -n istio-system get deploy istiod -o jsonpath='{.metadata.labels.helm\.sh/chart}{"\n"}'
+```
+
+**Result**
+
+```text
 istiod-1.24.2
 ```
 
@@ -294,30 +483,91 @@ Then the install output follows. In the test run the install took 6 seconds, inc
 
 ### 6. See the mesh settings take effect
 
-```console
-$ kubectl --context k3d-istio-install-lab create namespace demo
+**Command**
+
+```bash
+kubectl --context k3d-istio-install-lab create namespace demo
+```
+
+**Result**
+
+```text
 namespace/demo created
+```
 
-$ kubectl --context k3d-istio-install-lab label namespace demo istio-injection=enabled
+**Command**
+
+```bash
+kubectl --context k3d-istio-install-lab label namespace demo istio-injection=enabled
+```
+
+**Result**
+
+```text
 namespace/demo labeled
+```
 
-$ kubectl --context k3d-istio-install-lab -n demo run curl --image=curlimages/curl:8.11.1 --command -- sleep infinity
+**Command**
+
+```bash
+kubectl --context k3d-istio-install-lab -n demo run curl --image=curlimages/curl:8.11.1 --command -- sleep infinity
+```
+
+**Result**
+
+```text
 pod/curl created
+```
 
-$ kubectl --context k3d-istio-install-lab -n demo wait --for=condition=Ready pod/curl --timeout=180s
+**Command**
+
+```bash
+kubectl --context k3d-istio-install-lab -n demo wait --for=condition=Ready pod/curl --timeout=180s
+```
+
+**Result**
+
+```text
 pod/curl condition met
+```
 
-$ kubectl --context k3d-istio-install-lab -n demo get pod curl \
+**Command**
+
+```bash
+kubectl --context k3d-istio-install-lab -n demo get pod curl \
   -o jsonpath='{range .spec.initContainers[*]}init: {.name}{"\n"}{end}{range .spec.containers[*]}container: {.name} {.resources.requests}{"\n"}{end}'
+```
+
+**Result**
+
+```text
 init: istio-init
 container: istio-proxy {"cpu":"10m","memory":"40Mi"}
 container: curl
+```
 
-$ kubectl --context k3d-istio-install-lab -n demo exec curl -c curl -- curl -s -m 5 -o /dev/null -w "%{http_code}\n" http://example.com
+**Command**
+
+```bash
+kubectl --context k3d-istio-install-lab -n demo exec curl -c curl -- curl -s -m 5 -o /dev/null -w "%{http_code}\n" http://example.com
+```
+
+**Result**
+
+```text
 000
 command terminated with exit code 56
+```
 
-$ kubectl --context k3d-istio-install-lab -n demo logs curl -c istio-proxy --tail=1
+**Command**
+
+```bash
+kubectl --context k3d-istio-install-lab -n demo logs curl -c istio-proxy --tail=1
+```
+
+**Result**
+
+```text
 [2026-11-15T11:19:51.366Z] "- - -" 0 UH - - "-" 0 0 0 - "-" "-" "-" "-" "-" BlackHoleCluster - 104.20.23.154:80 10.42.0.6:48620 - -
 ```
 
@@ -332,9 +582,16 @@ $ kubectl --context k3d-istio-install-lab -n demo logs curl -c istio-proxy --tai
 
 ### 7. Change one setting in place
 
-```console
-$ time $IC install --context k3d-istio-install-lab -f platform-engineering/manifests/3.20-istio-operator.yaml \
+**Command**
+
+```bash
+time $IC install --context k3d-istio-install-lab -f platform-engineering/manifests/3.20-istio-operator.yaml \
   --set meshConfig.outboundTrafficPolicy.mode=ALLOW_ANY -y
+```
+
+**Result**
+
+```text
         |\
         | \
         |  \
@@ -358,8 +615,17 @@ WARNING: Istio 1.24.0 may be out of support (EOL) already: see https://istio.io/
 real	0m0.853s
 user	0m0.375s
 sys	0m0.124s
+```
 
-$ kubectl --context k3d-istio-install-lab -n demo exec curl -c curl -- curl -s -m 5 -o /dev/null -w "%{http_code}\n" http://example.com
+**Command**
+
+```bash
+kubectl --context k3d-istio-install-lab -n demo exec curl -c curl -- curl -s -m 5 -o /dev/null -w "%{http_code}\n" http://example.com
+```
+
+**Result**
+
+```text
 200
 ```
 
@@ -367,15 +633,51 @@ $ kubectl --context k3d-istio-install-lab -n demo exec curl -c curl -- curl -s -
 
 ### 8. Translate the file into Helm values
 
-```console
-$ mkdir -p /tmp/istio-helm-values
-$ $IC manifest translate -f platform-engineering/manifests/3.20-istio-operator.yaml -o /tmp/istio-helm-values
+**Command**
+
+```bash
+mkdir -p /tmp/istio-helm-values
+```
+
+**Result**
+
+```text
+No output.
+```
+
+**Command**
+
+```bash
+$IC manifest translate -f platform-engineering/manifests/3.20-istio-operator.yaml -o /tmp/istio-helm-values
+```
+
+**Result**
+
+```text
 Output written to /tmp/istio-helm-values! See the README.md for next steps
+```
 
-$ ls /tmp/istio-helm-values
+**Command**
+
+```bash
+ls /tmp/istio-helm-values
+```
+
+**Result**
+
+```text
 README.md			base-values.yaml		diff-pilot-helm-output.yaml	diff-pilot-istioctl-output.yaml	install-base.sh			install-pilot.sh		pilot-values.yaml
+```
 
-$ cat /tmp/istio-helm-values/base-values.yaml
+**Command**
+
+```bash
+cat /tmp/istio-helm-values/base-values.yaml
+```
+
+**Result**
+
+```text
 defaultRevision: ""
 gateways:
   istio-egressgateway: {}
@@ -407,13 +709,40 @@ pilot:
 
 ### 9. Switch the same cluster to ambient
 
-```console
-$ BIN=$(docker exec k3d-istio-install-lab-server-0 sed -n 's/^ *bin_dir = "\(.*\)"/\1/p' /var/lib/rancher/k3s/agent/etc/containerd/config.toml)
-$ echo $BIN
-/bin
+**Command**
 
-$ time $IC install --context k3d-istio-install-lab --set profile=ambient \
+```bash
+BIN=$(docker exec k3d-istio-install-lab-server-0 sed -n 's/^ *bin_dir = "\(.*\)"/\1/p' /var/lib/rancher/k3s/agent/etc/containerd/config.toml)
+```
+
+**Result**
+
+```text
+No output.
+```
+
+**Command**
+
+```bash
+echo $BIN
+```
+
+**Result**
+
+```text
+/bin
+```
+
+**Command**
+
+```bash
+time $IC install --context k3d-istio-install-lab --set profile=ambient \
   --set values.global.platform=k3s --set values.cni.cniBinDir="$BIN" -y
+```
+
+**Result**
+
+```text
         |\
         | \
         |  \
@@ -440,14 +769,32 @@ The ambient profile has been installed successfully, enjoy Istio without sidecar
 real	0m16.818s
 user	0m0.426s
 sys	0m0.074s
+```
 
-$ kubectl --context k3d-istio-install-lab -n istio-system get pods
+**Command**
+
+```bash
+kubectl --context k3d-istio-install-lab -n istio-system get pods
+```
+
+**Result**
+
+```text
 NAME                     READY   STATUS    RESTARTS   AGE
 istio-cni-node-f6m9j     1/1     Running   0          10s
 istiod-756568674-66xm6   1/1     Running   0          16s
 ztunnel-lbr9g            1/1     Running   0          4s
+```
 
-$ kubectl --context k3d-istio-install-lab -n istio-system get cm istio -o jsonpath='{.data.mesh}' | grep -cE 'accessLogFile|REGISTRY_ONLY'
+**Command**
+
+```bash
+kubectl --context k3d-istio-install-lab -n istio-system get cm istio -o jsonpath='{.data.mesh}' | grep -cE 'accessLogFile|REGISTRY_ONLY'
+```
+
+**Result**
+
+```text
 0
 ```
 
@@ -459,15 +806,40 @@ The first line reads the folder where the node's containerd looks for CNI plugin
 
 Now start one more sidecar pod in `demo`:
 
-```console
-$ kubectl --context k3d-istio-install-lab -n demo run curl2 --image=curlimages/curl:8.11.1 --command -- sleep infinity
+**Command**
+
+```bash
+kubectl --context k3d-istio-install-lab -n demo run curl2 --image=curlimages/curl:8.11.1 --command -- sleep infinity
+```
+
+**Result**
+
+```text
 pod/curl2 created
+```
 
-$ kubectl --context k3d-istio-install-lab -n demo wait --for=condition=Ready pod/curl2 --timeout=180s
+**Command**
+
+```bash
+kubectl --context k3d-istio-install-lab -n demo wait --for=condition=Ready pod/curl2 --timeout=180s
+```
+
+**Result**
+
+```text
 pod/curl2 condition met
+```
 
-$ kubectl --context k3d-istio-install-lab -n demo get pod curl2 \
+**Command**
+
+```bash
+kubectl --context k3d-istio-install-lab -n demo get pod curl2 \
   -o jsonpath='{range .spec.initContainers[*]}init: {.name} {.securityContext.capabilities}{"\n"}{end}{range .spec.containers[*]}container: {.name} {.resources.requests}{"\n"}{end}'
+```
+
+**Result**
+
+```text
 init: istio-validation {"drop":["ALL"]}
 container: curl2
 container: istio-proxy {"cpu":"100m","memory":"128Mi"}
@@ -481,8 +853,15 @@ container: istio-proxy {"cpu":"100m","memory":"128Mi"}
 
 Check the memory of the whole throwaway cluster:
 
-```console
-$ docker stats --no-stream --format '{{.Name}} {{.MemUsage}}' | grep istio-install-lab
+**Command**
+
+```bash
+docker stats --no-stream --format '{{.Name}} {{.MemUsage}}' | grep istio-install-lab
+```
+
+**Result**
+
+```text
 k3d-istio-install-lab-server-0 836MiB / 11.73GiB
 ```
 
@@ -490,11 +869,27 @@ k3d-istio-install-lab-server-0 836MiB / 11.73GiB
 
 ### 10. Uninstall, then delete the cluster
 
-```console
-$ kubectl --context k3d-istio-install-lab delete namespace demo
-namespace "demo" deleted
+**Command**
 
-$ $IC uninstall --context k3d-istio-install-lab --purge -y
+```bash
+kubectl --context k3d-istio-install-lab delete namespace demo
+```
+
+**Result**
+
+```text
+namespace "demo" deleted
+```
+
+**Command**
+
+```bash
+$IC uninstall --context k3d-istio-install-lab --purge -y
+```
+
+**Result**
+
+```text
 All Istio resources will be pruned from the cluster
 
   Removed apps/v1, Kind=Deployment/istiod.istio-system.
@@ -502,11 +897,29 @@ All Istio resources will be pruned from the cluster
 ...
   Removed apiextensions.k8s.io/v1, Kind=CustomResourceDefinition/workloadgroups.networking.istio.io..
 ✔ Uninstall complete
+```
 
-$ kubectl --context k3d-istio-install-lab get crd | grep -c istio.io
+**Command**
+
+```bash
+kubectl --context k3d-istio-install-lab get crd | grep -c istio.io
+```
+
+**Result**
+
+```text
 7
+```
 
-$ kubectl --context k3d-istio-install-lab get ns istio-system
+**Command**
+
+```bash
+kubectl --context k3d-istio-install-lab get ns istio-system
+```
+
+**Result**
+
+```text
 NAME           STATUS   AGE
 istio-system   Active   110s
 ```
@@ -517,17 +930,44 @@ Delete the workloads first, because the istio-cni plugin set up their pods, and 
 
 Delete the cluster and the downloaded binary:
 
-```console
-$ k3d cluster delete istio-install-lab
+**Command**
+
+```bash
+k3d cluster delete istio-install-lab
+```
+
+**Result**
+
+```text
 INFO[0000] Deleting cluster 'istio-install-lab'
 INFO[0000] Deleting cluster network 'k3d-istio-install-lab'
 INFO[0000] Deleting 1 attached volumes...
 INFO[0000] Removing cluster details from default kubeconfig...
 INFO[0000] Removing standalone kubeconfig file (if there is one)...
 INFO[0000] Successfully deleted cluster istio-install-lab!
+```
 
-$ rm -rf ~/.istioctl/1.24.2 && rmdir ~/.istioctl 2>/dev/null
-$ k3d cluster list
+**Command**
+
+```bash
+rm -rf ~/.istioctl/1.24.2 && rmdir ~/.istioctl 2>/dev/null
+```
+
+**Result**
+
+```text
+No output.
+```
+
+**Command**
+
+```bash
+k3d cluster list
+```
+
+**Result**
+
+```text
 NAME      SERVERS   AGENTS   LOADBALANCER
 k8s-lab   1/1       0/0      true
 ```
@@ -555,12 +995,29 @@ k8s-lab   1/1       0/0      true
 
 Step 10 deletes everything this module created: the `istio-install-lab` cluster, its kubeconfig entry and the downloaded `istioctl`. If you stopped early, run:
 
-```console
-$ k3d cluster delete istio-install-lab
+**Command**
+
+```bash
+k3d cluster delete istio-install-lab
+```
+
+**Result**
+
+```text
 INFO[0000] No nodes found for cluster 'istio-install-lab', nothing to delete.
 INFO[0000] No clusters found
+```
 
-$ rm -rf ~/.istioctl/1.24.2 /tmp/istio-helm-values
+**Command**
+
+```bash
+rm -rf ~/.istioctl/1.24.2 /tmp/istio-helm-values
+```
+
+**Result**
+
+```text
+No output.
 ```
 
 If you finished step 10, it already removed both, so here k3d finds nothing to delete.

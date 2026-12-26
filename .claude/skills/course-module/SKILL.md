@@ -10,13 +10,13 @@ A module is finished only when a learner follows it on a fresh lab and sees exac
 ## 1. Before writing anything
 
 - **Read two finished modules** as the reference for structure and tone: `platform-engineering/2-observability/06-gitops-with-argocd.md` (a tool installed and used) and `platform-engineering/2-observability/01-prometheus-and-alerting.md` (concepts plus a measured incident).
-- **Pick the track and the place.** The course has five independent tracks, each in its own folder, and the root `README.md` (the guide) lists each in one table under "The course": `1-applications/` (setup and the application basics, practice cluster, exams 1 to 3), `2-observability/` (telemetry for plain apps, then GitOps, policy, nodes and k3s, on the lab), `3-istio/` (the service mesh, easy to hard, on the lab), `4-security/` (cluster hardening on the practice cluster, the kernel tasks of 4.7 on a VM, exams 4 to 6) and `5-ai/` (AI workloads on the lab). Within a track the modules run from easy to hard, and the module id is the track number and the position, so the file `3-istio/02-identity-and-mtls.md` is module 3.2. Insert the new module where its difficulty fits and renumber the later modules of that track everywhere (`git mv` the module, its manifests `T.N-*.yaml`, its diagrams `T.N-*.svg` and `make-T.N.py`, the `module_T_N` function, task ids, reset.sh comments, glossary lines, links and the old-to-new table in the README), or append it at the end of the track. Every **Before this module** points only backwards inside the track; anything from another track becomes a short recap in place plus a link, never a requirement, and the first module of each track runs on a fresh lab from the quick start. Name modules by what they teach, never by an exam: exam names appear only in the exam mapping of `platform-engineering/timed-tasks.md`. Use the module's own namespace, `course-<topic>`, and stay out of `shop` unless the module is about the mesh.
+- **Pick the track and the place.** The course has six independent tracks, each in its own folder: `0-docker/` (Docker and Compose, no cluster needed), `1-applications/` (Kubernetes application basics, practice cluster, exams 1 to 3), `2-observability/` (telemetry, GitOps, policy, nodes and k3s, on the lab), `3-istio/` (the service mesh, easy to hard, on the lab), `4-security/` (cluster hardening on the practice cluster, kernel tasks on a VM, exams 4 to 6) and `5-ai/` (AI workloads on the lab). The root `README.md` lists them under "The course." Within a track, modules run from easy to hard, and the module id combines the track number and its position, so `3-istio/02-identity-and-mtls.md` is module 3.2. Insert a new module where its difficulty fits and renumber later modules of that track everywhere, including filenames, manifests, diagrams, verification functions, task ids, reset comments, glossary entries, links, and the README mapping; or append it at the end. Every **Before this module** points only to earlier modules in the same track. If a concept from another track matters, recap it briefly and link to it instead of making it a prerequisite. The first module of each track must work from the quick start. Name modules by what they teach, not by an exam. Exam names belong only in the exam mapping in `platform-engineering/timed-tasks.md`. Use the module's own namespace, `course-<topic>`, and stay out of `shop` unless the module is about the mesh.
 - **Pick versions at least two weeks old.** Read release dates from the Helm index (`~/Library/Caches/helm/repository/<repo>-index.yaml`, field `created`). If every release shows the same date, the index was regenerated; pick a release line that's clearly older. Pin the exact chart version everywhere.
 - **Check memory.** The user's Mac has 24 GB and the lab uses about 5 GB. Give every new pod requests and limits, and say in the module how much it adds.
 
 ## 2. Build it on the lab, step by step
 
-Install the tool the way the learner will: `helm install` with a values file in `platform-engineering/manifests/T.N-*.yaml`, or `kubectl apply`. Run every command in the module text, in order, and copy real output into the text. Never write "you should see" from memory.
+Install the tool the way the learner will: `helm install` with a values file in `platform-engineering/manifests/T.N-*.yaml`, or `kubectl apply`. For a new or changed lab, run every command in order and record what it actually returns. For a prose or formatting rewrite, keep the lab behavior unchanged and verify the commands and recorded results against the starting version. Do not refresh sample output or claim a lab test ran unless you ran it.
 
 Things that bit earlier modules, check each:
 
@@ -36,30 +36,44 @@ File `platform-engineering/<track>/NN-topic.md`, where NN is the two-digit posit
 3. `## Concept: ...` sections, usually two, each with a diagram (see **Diagrams** below) and often a table.
 4. `## The bigger picture: ...`: why the industry does it this way, where it's heading.
 5. `## Why this way`: bold questions with short answers, one per design decision in the module.
-6. `## Do it`: numbered `### N. step` sections. Each has commands, then **What you should see.** with real output and the numbers measured in the test run ("in the test run, 228 seconds"). Explain surprises; they're the best part.
+6. `## Do it`: numbered `### N. step` sections. Give each shell command its own copyable `bash` fence, with a bold **Command** label above it and a bold **Result** label above its separate output fence. Leave off the `$ ` prompt. Keep `<!-- norun -->` directly before the command fence when needed. If a command prints nothing, say so in its result. Do not put command/result code in tables. After the pairs, explain what the results show in **What this shows.** Use real output and identify measured values as examples from the test run ("in the test run, 228 seconds"). Explain surprises; they're often the most useful part.
 7. `## Investigate`: four questions, then the answers inside `<details>`. Check every answer against the cluster.
 8. `## Clean up`: `./platform-engineering/reset.sh` and what it removes.
 
-**Language:** B2 English, written like a conversation. Follow the unslop rules: no em dashes, no "can/cannot/could", no passive voice, dynamic verbs, varied sentence length. Run this before finishing:
+Use this shape for each shell command and its result:
+
+````markdown
+**Command**
 
 ```bash
-grep -nE "\b(can|cannot|can't|could)\b|—|–" platform-engineering/<track>/NN-*.md
-grep -nE "\b(is|are|was|were|be|been|being) [a-z]+ed\b" platform-engineering/<track>/NN-*.md
+docker ps
 ```
 
-**Explain, don't compress, and connect.** The course follows the ByteByteGo newsletter's style: a good engineer explaining to a colleague, as a story that reasons its way forward. A paragraph that names eight components in four correct sentences teaches nothing, and a run of short disconnected sentences teaches nothing either.
+**Result**
 
-- Problem first, then the mechanism, then the name: say what goes wrong or what is needed, how the fix works, and only then what it's called.
-- Write connected paragraphs. Sentences mostly 15 to 25 words, joined by the logic ("because", "so", "which means", "much like"). Avoid runs of sentences under 10 words; aim for fewer than one in five.
-- One new term per sentence at most, defined in plain words where it first appears. Explain a technical detail by its effect ("expires after a day, so a stolen one stops working quickly"), not by its label ("short-lived X.509").
-- Carry one worked example through a concept (for example the frontend calling the backend), and end the concept with what it means for the next step or module.
-- One everyday comparison for each hard idea ("like a passport carries the issuing country's stamp").
-- Don't personify components. Plain verbs: "the backend checks the caller", "the proxy rejects the call". Never "the backend wants to know" or "an IP address doesn't answer that question".
-- Never describe the page or its styling in the text ("the yellow box", "on a brown card"). Say what the reader gets.
-- Numbers only when the text uses them; no trivia. Calculations: intuition first, then a short walk-through in words with round numbers.
-- More than about three technical names in a paragraph: cut the ones the point doesn't need.
-- A process may still open with a short numbered overview (3 to 7 steps), but the explanation around it is connected prose.
-- Walk command output step by step, in the same order as the overview.
+```text
+CONTAINER ID   IMAGE
+```
+````
+
+**Language:** Use clear, conversational English for a learner who knows basic computing but may be new to the topic. Prefer active voice when it makes the actor clearer, but do not contort a sentence to avoid passive voice. Use words such as "can" or "could" when they say exactly what you mean. Avoid em dashes, filler, canned transitions, and promotional claims.
+
+**Explain, don't compress, and connect.** Write like a good engineer explaining a system to a colleague. Make the reasoning easy to follow without flattening the concept into a glossary definition or a list of labels.
+
+- Start with the problem or question, explain the mechanism that answers it, then name the technical term.
+- Build connected paragraphs. Vary sentence length naturally; join ideas when one causes or explains another. Avoid both dense jargon piles and strings of disconnected fragments.
+- Define necessary terms in plain language when they first matter. Introduce only the names the reader needs for the point being explained.
+- Carry a concrete example through the concept, then connect it to what the learner will observe in the lab and why that observation matters.
+- Explain the trade-off as well as the benefit. For example, say what containers share when you explain why they start quickly.
+- Use an everyday comparison only when it makes a hard idea clearer. Explain where the comparison stops matching the technical system.
+- Describe what components do; do not give them human thoughts or motives.
+- Never describe the page or its styling in the text ("the yellow box", "on a brown card"). Explain the information the reader gets.
+- Use numbers when they help explain a measured result or a calculation. Give the intuition first, then walk through the calculation with simple numbers.
+- If a paragraph accumulates several technical names, remove the ones the reader does not need yet.
+- A process may open with a short numbered overview (3 to 7 steps), but explain the steps in connected prose.
+- Pair each command with its own result, then explain the important result in the order the learner saw it.
+
+Before finishing, read the page as a learner. Check that the key idea is explained rather than merely named, every important term has a plain-language definition, commands are easy to copy, results are clearly paired with them, and no explanation repeats a point without adding useful context. Do not use a mechanical word blacklist as a substitute for this review.
 
 Before and after, the target voice:
 

@@ -120,11 +120,27 @@ It leaves out timeouts on purpose, because otherwise a slow backend would receiv
 
 ### 1. Add a faulty pod
 
-```console
-$ kubectl apply -f platform-engineering/manifests/3.13-faulty-pod.yaml
-deployment.apps/backend-v1-faulty created
+**Command**
 
-$ kubectl -n shop get pods -l app=backend,version=v1
+```bash
+kubectl apply -f platform-engineering/manifests/3.13-faulty-pod.yaml
+```
+
+**Result**
+
+```text
+deployment.apps/backend-v1-faulty created
+```
+
+**Command**
+
+```bash
+kubectl -n shop get pods -l app=backend,version=v1
+```
+
+**Result**
+
+```text
 NAME                                 READY   STATUS    RESTARTS   AGE
 backend-v1-54c86bf9b-glmrn           1/1     Running   0          24m
 backend-v1-54c86bf9b-xqdkd           1/1     Running   0          24m
@@ -135,8 +151,15 @@ backend-v1-faulty-7648f4474b-t47sj   1/1     Running   0          8s
 
 Now send 90 requests and count the answers:
 
-```console
-$ for i in $(seq 1 90); do curl -s -o /dev/null -w "%{http_code}\n" http://localhost:8080/api/orders; done | sort | uniq -c
+**Command**
+
+```bash
+for i in $(seq 1 90); do curl -s -o /dev/null -w "%{http_code}\n" http://localhost:8080/api/orders; done | sort | uniq -c
+```
+
+**Result**
+
+```text
   59 200
   31 503
 ```
@@ -145,15 +168,40 @@ $ for i in $(seq 1 90); do curl -s -o /dev/null -w "%{http_code}\n" http://local
 
 ### 2. Eject the bad pod
 
-```console
-$ kubectl apply -f platform-engineering/manifests/3.13-outlier-detection.yaml
-destinationrule.networking.istio.io/backend-v1-outlier created
+**Command**
 
-$ for i in $(seq 1 30); do curl -s -o /dev/null -w "%{http_code}\n" http://localhost:8080/api/orders; done | sort | uniq -c
+```bash
+kubectl apply -f platform-engineering/manifests/3.13-outlier-detection.yaml
+```
+
+**Result**
+
+```text
+destinationrule.networking.istio.io/backend-v1-outlier created
+```
+
+**Command**
+
+```bash
+for i in $(seq 1 30); do curl -s -o /dev/null -w "%{http_code}\n" http://localhost:8080/api/orders; done | sort | uniq -c
+```
+
+**Result**
+
+```text
   27 200
    3 503
+```
 
-$ for i in $(seq 1 90); do curl -s -o /dev/null -w "%{http_code}\n" http://localhost:8080/api/orders; done | sort | uniq -c
+**Command**
+
+```bash
+for i in $(seq 1 90); do curl -s -o /dev/null -w "%{http_code}\n" http://localhost:8080/api/orders; done | sort | uniq -c
+```
+
+**Result**
+
+```text
   90 200
 ```
 
@@ -170,22 +218,87 @@ Wait 40 seconds and repeat the 90 requests, and you'll see about three `503` aga
 
 Remove the outlier detection and try retries on their own:
 
-```console
-$ kubectl -n shop delete destinationrule backend-v1-outlier
+**Command**
+
+```bash
+kubectl -n shop delete destinationrule backend-v1-outlier
+```
+
+**Result**
+
+```text
 destinationrule.networking.istio.io "backend-v1-outlier" deleted
+```
 
-$ kubectl -n shop delete httproute backend-route
+**Command**
+
+```bash
+kubectl -n shop delete httproute backend-route
+```
+
+**Result**
+
+```text
 httproute.gateway.networking.k8s.io "backend-route" deleted
+```
 
-$ kubectl apply -f platform-engineering/manifests/3.13-retries.yaml
+**Command**
+
+```bash
+kubectl apply -f platform-engineering/manifests/3.13-retries.yaml
+```
+
+**Result**
+
+```text
 virtualservice.networking.istio.io/backend-retries created
+```
 
-$ calls() { kubectl -n shop logs deploy/backend-v1-faulty --since=30m | grep -c /api/orders; }
-$ before=$(calls)
-$ for i in $(seq 1 90); do curl -s -o /dev/null -w "%{http_code}\n" http://localhost:8080/api/orders; done | sort | uniq -c
+**Command**
+
+```bash
+calls() { kubectl -n shop logs deploy/backend-v1-faulty --since=30m | grep -c /api/orders; }
+```
+
+**Result**
+
+```text
+No output.
+```
+
+**Command**
+
+```bash
+before=$(calls)
+```
+
+**Result**
+
+```text
+No output.
+```
+
+**Command**
+
+```bash
+for i in $(seq 1 90); do curl -s -o /dev/null -w "%{http_code}\n" http://localhost:8080/api/orders; done | sort | uniq -c
+```
+
+**Result**
+
+```text
   90 200
+```
 
-$ echo "the faulty pod got $(( $(calls) - before )) of those requests"
+**Command**
+
+```bash
+echo "the faulty pod got $(( $(calls) - before )) of those requests"
+```
+
+**Result**
+
+```text
 the faulty pod got 32 of those requests
 ```
 
@@ -193,15 +306,51 @@ the faulty pod got 32 of those requests
 
 ### 4. Both together
 
-```console
-$ kubectl apply -f platform-engineering/manifests/3.13-outlier-detection.yaml
+**Command**
+
+```bash
+kubectl apply -f platform-engineering/manifests/3.13-outlier-detection.yaml
+```
+
+**Result**
+
+```text
 destinationrule.networking.istio.io/backend-v1-outlier created
+```
 
-$ before=$(calls)
-$ for i in $(seq 1 90); do curl -s -o /dev/null -w "%{http_code}\n" http://localhost:8080/api/orders; done | sort | uniq -c
+**Command**
+
+```bash
+before=$(calls)
+```
+
+**Result**
+
+```text
+No output.
+```
+
+**Command**
+
+```bash
+for i in $(seq 1 90); do curl -s -o /dev/null -w "%{http_code}\n" http://localhost:8080/api/orders; done | sort | uniq -c
+```
+
+**Result**
+
+```text
   90 200
+```
 
-$ echo "the faulty pod got $(( $(calls) - before )) of those requests"
+**Command**
+
+```bash
+echo "the faulty pod got $(( $(calls) - before )) of those requests"
+```
+
+**Result**
+
+```text
 the faulty pod got 3 of those requests
 ```
 
@@ -233,8 +382,15 @@ the faulty pod got 3 of those requests
 
 ## Clean up
 
-```console
-$ ./platform-engineering/reset.sh
+**Command**
+
+```bash
+./platform-engineering/reset.sh
+```
+
+**Result**
+
+```text
 Removing course rules from the shop namespace
 Applying the baseline Istio config from manifests/istio
 Turning off the backend experiment settings

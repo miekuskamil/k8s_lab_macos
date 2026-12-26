@@ -6,13 +6,7 @@
 
 **You need:** the lab running (`./lab.sh start` starts or repairs it), and `./lab.sh ui` running in a spare terminal for Prometheus (http://localhost:9090) and Alertmanager (http://localhost:9093).
 
-Prometheus collects numbers from every app in the cluster, and teams use it to *wake people up* when something breaks, which takes a skill in three parts:
-
-1. You decide what counts as broken.
-2. You write that decision as a query.
-3. You send the alert to the person who fixes it.
-
-This module starts with a plain app that counts its own requests and raw PromQL, the query language of Prometheus, and ends with a service-level objective (SLO), a target for how often the service works, plus an alert on how fast you're missing it. Google's SRE books describe this approach, and most SRE interviews ask about it. Then you break the backend, get paged, fix it, and watch the alert clear.
+A metric is useful when it helps you decide whether users are affected and when someone should act. Prometheus collects the measurements; PromQL expresses the condition to check; Alertmanager routes the alert to the person who can respond. This module starts with a plain app that counts requests, then builds an SLO and an alert for how quickly the service is using its error budget. You will break the backend, see the alert fire, fix the problem, and watch it clear.
 
 Time: about 60 minutes.
 
@@ -103,24 +97,48 @@ A query has two shapes:
 
 Every app that Prometheus watches does the same thing: it keeps counters in memory and serves them as text on a metrics port. podinfo, a small Go web app, does exactly that on port 9797, and it runs here in its own namespace with no mesh around it. A PodMonitor, a small resource that names the pods and the port to scrape, tells Prometheus where to look.
 
-```console
-$ kubectl apply -f platform-engineering/manifests/2.1-plain-app.yaml
+**Command**
+
+```bash
+kubectl apply -f platform-engineering/manifests/2.1-plain-app.yaml
+```
+
+**Result**
+
+```text
 namespace/course-metrics created
 deployment.apps/podinfo created
 service/podinfo created
 podmonitor.monitoring.coreos.com/podinfo created
 
-$ kubectl -n course-metrics rollout status deploy/podinfo
+```
+
+**Command**
+
+```bash
+kubectl -n course-metrics rollout status deploy/podinfo
+```
+
+**Result**
+
+```text
 deployment "podinfo" successfully rolled out
 ```
 
 Send 20 good requests and 3 that fail, then read the app's own metrics page:
 
-```console
-$ kubectl -n course-metrics exec deploy/podinfo -- sh -c '
+**Command**
+
+```bash
+kubectl -n course-metrics exec deploy/podinfo -- sh -c '
     for i in $(seq 1 20); do wget -q -O /dev/null localhost:9898/; done
     for i in 1 2 3; do wget -q -O /dev/null localhost:9898/status/500; done
     wget -q -O - localhost:9797/metrics' | grep '_count{'
+```
+
+**Result**
+
+```text
 wget: server returned error: HTTP/1.1 500 Internal Server Error
 wget: server returned error: HTTP/1.1 500 Internal Server Error
 wget: server returned error: HTTP/1.1 500 Internal Server Error
@@ -158,8 +176,15 @@ histogram_quantile(0.95, sum by (le) (rate(istio_request_duration_milliseconds_b
 
 ### 4. Add the SLO rules and a receiver
 
-```console
-$ cat platform-engineering/manifests/2.1-shop-slo.yaml
+**Command**
+
+```bash
+cat platform-engineering/manifests/2.1-shop-slo.yaml
+```
+
+**Result**
+
+```text
 # Module 2.1: an availability SLO for the backend, 99% of requests without a 5xx.
 # The error budget is the other 1%. "Burn rate" is how fast you spend it:
 # a burn rate of 1 uses exactly the whole budget over the SLO period, 14.4 uses it 14.4 times faster.
@@ -206,14 +231,34 @@ spec:
             summary: "The backend spends its 1% error budget too fast"
             description: "5xx ratio over 5m is {{ $value | humanizePercentage }}."
 
-$ kubectl apply -f platform-engineering/manifests/2.1-alert-receiver.yaml -f platform-engineering/manifests/2.1-shop-slo.yaml
+```
+
+**Command**
+
+```bash
+kubectl apply -f platform-engineering/manifests/2.1-alert-receiver.yaml -f platform-engineering/manifests/2.1-shop-slo.yaml
+```
+
+**Result**
+
+```text
 namespace/course-alerts created
 deployment.apps/alert-receiver created
 service/alert-receiver created
 alertmanagerconfig.monitoring.coreos.com/shop-pager created
 prometheusrule.monitoring.coreos.com/shop-slo created
 
-$ kubectl -n course-alerts rollout status deploy/alert-receiver
+```
+
+**Command**
+
+```bash
+kubectl -n course-alerts rollout status deploy/alert-receiver
+```
+
+**Result**
+
+```text
 deployment "alert-receiver" successfully rolled out
 ```
 
@@ -251,18 +296,42 @@ So expect `pending` about a minute after the fault, and `firing` a minute later.
 
 Add a faulty backend pod, which fails every request, and keep traffic flowing. Its manifest comes from module 3.13 of the Istio track, and here it only serves as a source of errors:
 
-```console
-$ kubectl apply -f platform-engineering/manifests/3.13-faulty-pod.yaml
+**Command**
+
+```bash
+kubectl apply -f platform-engineering/manifests/3.13-faulty-pod.yaml
+```
+
+**Result**
+
+```text
 deployment.apps/backend-v1-faulty created
 
-$ ./platform-engineering/load.sh 600 &
+```
+
+**Command**
+
+```bash
+./platform-engineering/load.sh 600 &
+```
+
+**Result**
+
+```text
 Sending about 5 requests per second to http://localhost:8080/api/orders for 600s. Press Ctrl-C to stop.
 ```
 
 Watch http://localhost:9090/alerts, and the receiver:
 
-```console
-$ kubectl -n course-alerts logs deploy/alert-receiver -f | grep -o '"status":"[a-z]*"\|"alertname":"[A-Za-z]*"'
+**Command**
+
+```bash
+kubectl -n course-alerts logs deploy/alert-receiver -f | grep -o '"status":"[a-z]*"\|"alertname":"[A-Za-z]*"'
+```
+
+**Result**
+
+```text
 "status":"firing"
 "status":"firing"
 "alertname":"ShopBackendErrorBudgetBurn"
@@ -289,8 +358,15 @@ One pod in three fails, so about a third of requests fail, which is 33 times the
 
 ### 6. Fix it, and watch it clear
 
-```console
-$ kubectl delete -f platform-engineering/manifests/3.13-faulty-pod.yaml
+**Command**
+
+```bash
+kubectl delete -f platform-engineering/manifests/3.13-faulty-pod.yaml
+```
+
+**Result**
+
+```text
 deployment.apps "backend-v1-faulty" deleted
 ```
 
@@ -333,8 +409,15 @@ Also query `istio_requests_total{destination_workload="backend-v1-faulty"}` righ
 
 ## Clean up
 
-```console
-$ ./platform-engineering/reset.sh
+**Command**
+
+```bash
+./platform-engineering/reset.sh
+```
+
+**Result**
+
+```text
 Removing course rules from the shop namespace
 Applying the baseline Istio config from manifests/istio
 Turning off the backend experiment settings

@@ -2,21 +2,21 @@
 
 > New to a term here? The [glossary](../glossary.md#the-practice-cluster-and-the-security-modules) explains every term the security modules use.
 
-**Before the practice exam:** modules 4.1 to 4.6, or the confidence to skip them, and the [practice cluster](../practice-cluster.md), freshly reset. This is the first of three practice exams, and [practice exam 5](practice-exam-5.md) and [practice exam 6](practice-exam-6.md) get harder.
+**Before the practice exam:** study modules 4.1 to 4.6, or be ready to attempt the tasks without them. Reset the [practice cluster](../practice-cluster.md) first. This is the first of three practice exams; [practice exam 5](practice-exam-5.md) and [practice exam 6](practice-exam-6.md) are harder.
 
-The real exam gives you 2 hours for 15 to 20 tasks on several clusters, and this practice exam gives you 2 hours for 17 tasks on one cluster, worth 100 points in total. The points spread over modules 4.1 to 4.6 by their size, and a script checks the cluster's state and gives partial credit, the way the exam does.
+The real exam gives you 2 hours for 15 to 20 tasks across several clusters. This practice exam gives you 2 hours for 17 tasks on one cluster, worth 100 points. Tasks are weighted by the size of the material in modules 4.1 to 4.6. A script checks the cluster state and awards partial credit, as the real exam does.
 
 ## Rules
 
-1. Start fresh with `./lab.sh practice reset`, then `./lab.sh exam setup 4`. In the test run, the reset took 67 seconds and the setup 19 seconds, because the nodes already had the images, while on a new cluster the first run also downloads them.
-2. The clock starts when `setup.sh` ends, because it writes the start time, and `score.sh` prints the minutes since then and flags a run over 120 minutes.
-3. Work only on the nodes, through `./lab.sh practice shell` and `./lab.sh practice shell worker`, and use only the documentation the exam allows: kubernetes.io, and the docs of Falco, bom, etcd, ingress-nginx, Cilium and Istio.
-4. Don't open the solutions while the timer runs, because the score only means something when you worked without them.
-5. When time is up, score from your Mac with `./lab.sh exam score 4`, or score single tasks with `./lab.sh exam score 4 4 9`.
+1. Start with a clean cluster: run `./lab.sh practice reset`, then `./lab.sh exam setup 4`. In the test run, reset took 67 seconds and setup took 19 seconds because the nodes already had the images. A new cluster also downloads the images on its first run.
+2. The timer starts when `setup.sh` ends; that script records the start time. `score.sh` reports the elapsed minutes and flags runs longer than 120 minutes.
+3. Work only on the nodes, using `./lab.sh practice shell` and `./lab.sh practice shell worker`. Use only the documentation allowed in the exam: kubernetes.io and the docs for Falco, bom, etcd, ingress-nginx, Cilium and Istio.
+4. Do not open the solutions while the timer is running. The score is useful only if you worked without them.
+5. When time is up, score from your Mac with `./lab.sh exam score 4`. You can also score selected tasks, for example `./lab.sh exam score 4 4 9`.
 
-**Do task 1 first.** `kubeadm upgrade apply` rewrites every static pod manifest from the cluster's stored configuration, so it wipes any API server flag you added before it. The real exam avoids this by giving the upgrade its own cluster, but this practice exam shares one cluster, so the order matters, and noticing that is part of the test.
+**Do task 1 first.** `kubeadm upgrade apply` rebuilds every static pod manifest from the cluster's saved configuration. This removes API server flags added by hand. The real exam uses a separate cluster for the upgrade, but this practice exam uses one cluster for all tasks. Upgrade first, then make the other changes.
 
-Each task names the host it runs on, and `kubectl` always runs on `practice-control-plane`.
+Each task names its host. Run `kubectl` on `practice-control-plane` for every task.
 
 ## Tasks
 
@@ -49,24 +49,61 @@ Each task names the host it runs on, and `kubectl` always runs on `practice-cont
 <details>
 <summary>Solution</summary>
 
-```console
-root@practice-control-plane:~# apt-mark unhold kubeadm && apt-get update && apt-get install -y kubeadm=1.37.2-1.1 && apt-mark hold kubeadm
+**Command**
+
+```bash
+apt-mark unhold kubeadm && apt-get update && apt-get install -y kubeadm=1.37.2-1.1 && apt-mark hold kubeadm
+```
+
+**Result**
+
+```text
 Canceled hold on kubeadm.
 ...
 Unpacking kubeadm (1.37.2-1.1) over (1.37.1-1.1)…
 Setting up kubeadm (1.37.2-1.1)…
 kubeadm set on hold.
-root@practice-control-plane:~# kubeadm upgrade apply v1.37.2 -y --ignore-preflight-errors=SystemVerification
+```
+
+**Command**
+
+```bash
+kubeadm upgrade apply v1.37.2 -y --ignore-preflight-errors=SystemVerification
+```
+
+**Result**
+
+```text
 ...
 [upgrade/preflight] You have chosen to upgrade the cluster version to "v1.37.2"
 ...
 [upgrade] SUCCESS! A control plane node of your cluster was upgraded to "v1.37.2".
 ...
-root@practice-control-plane:~# k drain practice-control-plane --ignore-daemonsets --delete-emptydir-data
+```
+
+**Command**
+
+```bash
+k drain practice-control-plane --ignore-daemonsets --delete-emptydir-data
+```
+
+**Result**
+
+```text
 node/practice-control-plane cordoned
 ...
 node/practice-control-plane drained
-root@practice-control-plane:~# apt-mark unhold kubelet kubectl && apt-get install -y kubelet=1.37.2-1.1 kubectl=1.37.2-1.1 && apt-mark hold kubelet kubectl
+```
+
+**Command**
+
+```bash
+apt-mark unhold kubelet kubectl && apt-get install -y kubelet=1.37.2-1.1 kubectl=1.37.2-1.1 && apt-mark hold kubelet kubectl
+```
+
+**Result**
+
+```text
 Canceled hold on kubelet.
 Canceled hold on kubectl.
 ...
@@ -74,12 +111,33 @@ Setting up kubectl (1.37.2-1.1)…
 Setting up kubelet (1.37.2-1.1)…
 kubelet set on hold.
 kubectl set on hold.
-root@practice-control-plane:~# systemctl daemon-reload && systemctl restart kubelet
-root@practice-control-plane:~# k uncordon practice-control-plane
+```
+
+**Command**
+
+```bash
+systemctl daemon-reload && systemctl restart kubelet
+```
+
+**Result**
+
+```text
+No output.
+```
+
+**Command**
+
+```bash
+k uncordon practice-control-plane
+```
+
+**Result**
+
+```text
 node/practice-control-plane uncordoned
 ```
 
-The worker stays at 1.37.1, which is fine, because a kubelet older than the API server is within the skew rule. [module 4.2, task 4](02-hardening-access-to-the-api.md#task-4-upgrade-the-cluster-with-kubeadm) explains the steps.
+The worker remains at 1.37.1. That is allowed because the kubelet may be older than the API server under the version-skew rule. See [module 4.2, task 4](02-hardening-access-to-the-api.md#task-4-upgrade-the-cluster-with-kubeadm) for the upgrade steps.
 
 </details>
 
@@ -110,7 +168,7 @@ spec:
     - {protocol: TCP, port: 80}
 ```
 
-A `podSelector` alone in `from` matches pods in the policy's own namespace only, so the `outsider` pod in `m-other`, which is also labelled `app=backend`, stays out.
+A `podSelector` by itself in `from` matches only pods in the policy's namespace. The `outsider` pod in `m-other` has the same `app=backend` label but remains blocked.
 
 </details>
 
@@ -123,8 +181,15 @@ A `podSelector` alone in `from` matches pods in the policy's own namespace only,
 <details>
 <summary>Solution</summary>
 
-```console
-root@practice-control-plane:~# kube-bench run --targets master --check 1.4.1,1.1.12      # read the remediations
+**Command**
+
+```bash
+kube-bench run --targets master --check 1.4.1,1.1.12      # read the remediations
+```
+
+**Result**
+
+```text
 ...
 [FAIL] 1.1.12 Ensure that the etcd data directory ownership is set to etcd:etcd (Automated)
 ...
@@ -136,11 +201,53 @@ root@practice-control-plane:~# kube-bench run --targets master --check 1.4.1,1.1
 0 checks PASS
 2 checks FAIL
 ...
-root@practice-control-plane:~# vim /etc/kubernetes/manifests/kube-scheduler.yaml          # add - --profiling=false
-root@practice-control-plane:~# useradd -r -s /usr/sbin/nologin etcd
+```
+
+**Command**
+
+```bash
+vim /etc/kubernetes/manifests/kube-scheduler.yaml          # add - --profiling=false
+```
+
+**Result**
+
+```text
+No output.
+```
+
+**Command**
+
+```bash
+useradd -r -s /usr/sbin/nologin etcd
+```
+
+**Result**
+
+```text
 useradd: user 'etcd' already exists
-root@practice-control-plane:~# chown -R etcd:etcd /var/lib/etcd
-root@practice-control-plane:~# kube-bench run --targets master --check 1.4.1,1.1.12
+```
+
+**Command**
+
+```bash
+chown -R etcd:etcd /var/lib/etcd
+```
+
+**Result**
+
+```text
+No output.
+```
+
+**Command**
+
+```bash
+kube-bench run --targets master --check 1.4.1,1.1.12
+```
+
+**Result**
+
+```text
 ...
 [PASS] 1.1.12 Ensure that the etcd data directory ownership is set to etcd:etcd (Automated)
 ...
@@ -154,9 +261,9 @@ root@practice-control-plane:~# kube-bench run --targets master --check 1.4.1,1.1
 ...
 ```
 
-The transcript leaves out the editor session, which adds the flag. The practice node already has an `etcd` user, so `useradd` says so, and the `chown` works anyway.
+The transcript omits the editor session where you add the flag. The practice node already has an `etcd` user, so `useradd` reports that it exists. The `chown` command still works.
 
-etcd keeps running, because its container runs as root, and the owner change doesn't stop root from reading the files.
+etcd keeps running because its container runs as root. Changing file ownership does not prevent root from reading the files.
 
 </details>
 
@@ -169,12 +276,39 @@ etcd keeps running, because its container runs as root, and the owner change doe
 <details>
 <summary>Solution</summary>
 
-```console
-root@practice-control-plane:~# k -n m-web create secret tls site-tls --cert=/root/mock/site.crt --key=/root/mock/site.key
+**Command**
+
+```bash
+k -n m-web create secret tls site-tls --cert=/root/mock/site.crt --key=/root/mock/site.key
+```
+
+**Result**
+
+```text
 secret/site-tls created
-root@practice-control-plane:~# k -n m-web create ingress site --class=nginx --rule="site.cks.local/*=site:80,tls=site-tls"
+```
+
+**Command**
+
+```bash
+k -n m-web create ingress site --class=nginx --rule="site.cks.local/*=site:80,tls=site-tls"
+```
+
+**Result**
+
+```text
 ingress.networking.k8s.io/site created
-root@practice-control-plane:~# curl -sk --resolve site.cks.local:30443:127.0.0.1 https://site.cks.local:30443/ | head -4
+```
+
+**Command**
+
+```bash
+curl -sk --resolve site.cks.local:30443:127.0.0.1 https://site.cks.local:30443/ | head -4
+```
+
+**Result**
+
+```text
 <!DOCTYPE html>
 <html>
 <head>
@@ -192,14 +326,51 @@ root@practice-control-plane:~# curl -sk --resolve site.cks.local:30443:127.0.0.1
 <details>
 <summary>Solution</summary>
 
-```console
-root@practice-control-plane:~# k delete clusterrolebinding deployer-admin
+**Command**
+
+```bash
+k delete clusterrolebinding deployer-admin
+```
+
+**Result**
+
+```text
 clusterrolebinding.rbac.authorization.k8s.io "deployer-admin" deleted
-root@practice-control-plane:~# k -n m-ops create role deployer --verb=get,list,watch,create,update,patch --resource=deployments.apps
+```
+
+**Command**
+
+```bash
+k -n m-ops create role deployer --verb=get,list,watch,create,update,patch --resource=deployments.apps
+```
+
+**Result**
+
+```text
 role.rbac.authorization.k8s.io/deployer created
-root@practice-control-plane:~# k -n m-ops create rolebinding deployer --role=deployer --serviceaccount=m-ops:deployer
+```
+
+**Command**
+
+```bash
+k -n m-ops create rolebinding deployer --role=deployer --serviceaccount=m-ops:deployer
+```
+
+**Result**
+
+```text
 rolebinding.rbac.authorization.k8s.io/deployer created
-root@practice-control-plane:~# k auth can-i delete deployments -n m-ops --as=system:serviceaccount:m-ops:deployer    # no
+```
+
+**Command**
+
+```bash
+k auth can-i delete deployments -n m-ops --as=system:serviceaccount:m-ops:deployer    # no
+```
+
+**Result**
+
+```text
 no
 ```
 
@@ -214,20 +385,59 @@ no
 <details>
 <summary>Solution</summary>
 
-```console
-root@practice-control-plane:~# k -n m-ops get pod metrics -o yaml > metrics.yaml
-root@practice-control-plane:~# vim metrics.yaml
-root@practice-control-plane:~# k -n m-ops replace --force -f metrics.yaml
+**Command**
+
+```bash
+k -n m-ops get pod metrics -o yaml > metrics.yaml
+```
+
+**Result**
+
+```text
+No output.
+```
+
+**Command**
+
+```bash
+vim metrics.yaml
+```
+
+**Result**
+
+```text
+No output.
+```
+
+**Command**
+
+```bash
+k -n m-ops replace --force -f metrics.yaml
+```
+
+**Result**
+
+```text
 pod "metrics" deleted from m-ops namespace
 pod/metrics replaced
-root@practice-control-plane:~# k -n m-ops exec metrics -- ls /var/run/secrets/kubernetes.io/serviceaccount/
+```
+
+**Command**
+
+```bash
+k -n m-ops exec metrics -- ls /var/run/secrets/kubernetes.io/serviceaccount/
+```
+
+**Result**
+
+```text
 ls: /var/run/secrets/kubernetes.io/serviceaccount/: No such file or directory
 command terminated with exit code 1
 ```
 
-The transcript leaves out the editor session, and it waited for the new pod to be Ready before the last command.
+The transcript omits the editor session. It also waits for the replacement pod to become Ready before running the final command.
 
-In `metrics.yaml`, add `automountServiceAccountToken: false` under `spec`, and delete two more things: the `kube-api-access-...` entry under `volumes`, and its entry under the container's `volumeMounts`. The export spells out the token volume that the API server added when it created the pod, and a spelled-out volume still mounts, whatever `automountServiceAccountToken` says. The test run proved it: with only the field changed, the new pod still listed `ca.crt`, `namespace` and `token`, and the task scored 2 of 4 points, while with the volume gone too, the `ls` failed with `No such file or directory`.
+In `metrics.yaml`, add `automountServiceAccountToken: false` under `spec`. Also remove the `kube-api-access-...` entry from `volumes` and its matching entry from the container's `volumeMounts`. The exported pod spec names the token volume that the API server added when it created the pod. A volume written explicitly in the spec is still mounted, regardless of `automountServiceAccountToken`. The test confirmed this: changing only the field left `ca.crt`, `namespace` and `token` in the new pod, and the task scored 2 of 4 points. After removing the volume too, `ls` returned `No such file or directory`.
 
 </details>
 
@@ -240,17 +450,54 @@ In `metrics.yaml`, add `automountServiceAccountToken: false` under `spec`, and d
 <details>
 <summary>Solution</summary>
 
-```console
-root@practice-worker:~# ss -tlnp | grep ':80 '          # names the process: lighttpd
+**Command**
+
+```bash
+ss -tlnp | grep ':80 '          # names the process: lighttpd
+```
+
+**Result**
+
+```text
 LISTEN 0      1024         0.0.0.0:80         0.0.0.0:*    users:(("lighttpd",pid=88972,fd=5))   
 LISTEN 0      1024            [::]:80            [::]:*    users:(("lighttpd",pid=88972,fd=4))   
-root@practice-worker:~# dpkg -S "$(command -v lighttpd)"
+```
+
+**Command**
+
+```bash
+dpkg -S "$(command -v lighttpd)"
+```
+
+**Result**
+
+```text
 lighttpd: /usr/sbin/lighttpd
-root@practice-worker:~# systemctl disable --now lighttpd
+```
+
+**Command**
+
+```bash
+systemctl disable --now lighttpd
+```
+
+**Result**
+
+```text
 Synchronizing state of lighttpd.service with SysV service script with /usr/lib/systemd/systemd-sysv-install.
 Executing: /usr/lib/systemd/systemd-sysv-install disable lighttpd
 Removed "/etc/systemd/system/multi-user.target.wants/lighttpd.service".
-root@practice-worker:~# apt-get purge -y lighttpd
+```
+
+**Command**
+
+```bash
+apt-get purge -y lighttpd
+```
+
+**Result**
+
+```text
 ...
 The following packages will be REMOVED:
   lighttpd* lighttpd-mod-deflate* lighttpd-mod-openssl*
@@ -272,13 +519,51 @@ Purging configuration files for lighttpd (1.4.74-1ubuntu3)…
 <details>
 <summary>Solution</summary>
 
-```console
-root@practice-worker:~# gpasswd -d intern sudo
+**Command**
+
+```bash
+gpasswd -d intern sudo
+```
+
+**Result**
+
+```text
 Removing user intern from group sudo
-root@practice-worker:~# grep -rl intern /etc/sudoers /etc/sudoers.d/
+```
+
+**Command**
+
+```bash
+grep -rl intern /etc/sudoers /etc/sudoers.d/
+```
+
+**Result**
+
+```text
 /etc/sudoers.d/intern
-root@practice-worker:~# rm /etc/sudoers.d/intern
-root@practice-worker:~# sudo -l -U intern
+```
+
+**Command**
+
+```bash
+rm /etc/sudoers.d/intern
+```
+
+**Result**
+
+```text
+No output.
+```
+
+**Command**
+
+```bash
+sudo -l -U intern
+```
+
+**Result**
+
+```text
 User intern is not allowed to run sudo on practice-worker.
 ```
 
@@ -293,17 +578,35 @@ User intern is not allowed to run sudo on practice-worker.
 <details>
 <summary>Solution</summary>
 
-Label the namespace, then add to the pod template what the warning lists, as in [module 4.4, task 1](04-hardening-workloads.md#task-1-enforce-the-restricted-standard):
+Label the namespace, then add the settings named in the warning to the pod template. See [module 4.4, task 1](04-hardening-workloads.md#task-1-enforce-the-restricted-standard):
 
-```console
-root@practice-control-plane:~# k label ns m-secure pod-security.kubernetes.io/enforce=restricted
+**Command**
+
+```bash
+k label ns m-secure pod-security.kubernetes.io/enforce=restricted
+```
+
+**Result**
+
+```text
 Warning: existing pods in namespace "m-secure" violate the new PodSecurity enforce level "restricted:latest"
 Warning: api-85c6769c7f-46w2c: allowPrivilegeEscalation != false, unrestricted capabilities, runAsNonRoot != true, seccompProfile
 namespace/m-secure labeled
-root@practice-control-plane:~# k -n m-secure edit deploy api
 ```
 
-The transcript leaves out the editor session, which makes the change the YAML below shows.
+**Command**
+
+```bash
+k -n m-secure edit deploy api
+```
+
+**Result**
+
+```text
+No output.
+```
+
+The transcript omits the editor session that applies the YAML change shown below.
 
 ```yaml
     spec:
@@ -329,7 +632,7 @@ The transcript leaves out the editor session, which makes the change the YAML be
 <details>
 <summary>Solution</summary>
 
-The steps are the same as in [module 4.4, task 2](04-hardening-workloads.md#task-2-encrypt-secrets-at-rest), with a different provider in the file:
+Follow the steps from [module 4.4, task 2](04-hardening-workloads.md#task-2-encrypt-secrets-at-rest), using a different provider in the configuration file:
 
 ```yaml
 apiVersion: apiserver.config.k8s.io/v1
@@ -344,7 +647,7 @@ resources:
   - identity: {}
 ```
 
-Add `--encryption-provider-config=/etc/kubernetes/enc/mock.yaml` with a mount for `/etc/kubernetes/enc`, wait for the API server, then run `k get secrets -A -o json | k replace -f -` so every Secret gets encrypted. etcd then shows the prefix `k8s:enc:secretbox:v1:mock:`.
+Add `--encryption-provider-config=/etc/kubernetes/enc/mock.yaml` and mount `/etc/kubernetes/enc`. Wait for the API server, then run `k get secrets -A -o json | k replace -f -` to rewrite every Secret. etcd should then show the prefix `k8s:enc:secretbox:v1:mock:`.
 
 </details>
 
@@ -372,7 +675,7 @@ spec:
   - {name: c, image: busybox:1.36, command: [sleep, 1d]}
 ```
 
-`k -n m-sandbox exec untrusted -- dmesg | head -1` prints `Starting gVisor...`, which proves the pod runs in the sandbox.
+`k -n m-sandbox exec untrusted -- dmesg | head -1` prints `Starting gVisor...`, confirming that the pod uses the sandbox.
 
 </details>
 
@@ -385,18 +688,45 @@ spec:
 <details>
 <summary>Solution</summary>
 
-```console
-root@practice-control-plane:~# k -n m-scan get pods -o custom-columns=POD:.metadata.name,IMAGE:.spec.containers[0].image
+**Command**
+
+```bash
+k -n m-scan get pods -o custom-columns=POD:.metadata.name,IMAGE:.spec.containers[0].image
+```
+
+**Result**
+
+```text
 POD             IMAGE
 debug           busybox:1.36
 legacy-web      nginx:1.19.0
 session-store   redis:6.0.5
-root@practice-control-plane:~# for i in nginx:1.19.0 redis:6.0.5 busybox:1.36; do echo "$i $(trivy image -q --severity CRITICAL $i | grep Total)"; done
+```
+
+**Command**
+
+```bash
+for i in nginx:1.19.0 redis:6.0.5 busybox:1.36; do echo "$i $(trivy image -q --severity CRITICAL $i | grep Total)"; done
+```
+
+**Result**
+
+```text
 nginx:1.19.0 Total: 44 (CRITICAL: 44)
 redis:6.0.5 Total: 17 (CRITICAL: 17)
 Total: 5 (CRITICAL: 5)
 busybox:1.36 
-root@practice-control-plane:~# k -n m-scan delete pod legacy-web session-store
+```
+
+**Command**
+
+```bash
+k -n m-scan delete pod legacy-web session-store
+```
+
+**Result**
+
+```text
 pod "legacy-web" deleted from m-scan namespace
 pod "session-store" deleted from m-scan namespace
 ```
@@ -412,10 +742,17 @@ pod "session-store" deleted from m-scan namespace
 <details>
 <summary>Solution</summary>
 
-The steps are the same as in [module 4.5, task 5](05-supply-chain-security.md#task-5-allow-only-approved-registries), with the file name `mock-admission.yaml`. Remember both mounts, `/etc/kubernetes/admission` and `/etc/kubernetes/policy-webhook`, because a missing one keeps the API server down. Then test an image the policy must refuse:
+Follow the steps from [module 4.5, task 5](05-supply-chain-security.md#task-5-allow-only-approved-registries), using the file `mock-admission.yaml`. Mount both `/etc/kubernetes/admission` and `/etc/kubernetes/policy-webhook`; if either is missing, the API server will not start. Then test an image the policy should refuse:
 
-```console
-root@practice-control-plane:~# k run t --image=quay.io/evil/miner:1 --dry-run=server     # refused
+**Command**
+
+```bash
+k run t --image=quay.io/evil/miner:1 --dry-run=server     # refused
+```
+
+**Result**
+
+```text
 Error from server (Forbidden): pods "t" is forbidden: image policy webhook backend denied one or more images: image quay.io/evil/miner:1 is not from an allowed registry
 ```
 
@@ -472,7 +809,7 @@ rules:
 - level: None
 ```
 
-The flags and the two mounts follow [module 4.6, task 1](06-runtime-security-and-auditing.md#task-1-turn-on-audit-logging), with `--audit-log-maxage=7`, `--audit-log-maxbackup=5` and `--audit-log-maxsize=50`.
+Use the flags and two mounts from [module 4.6, task 1](06-runtime-security-and-auditing.md#task-1-turn-on-audit-logging), with `--audit-log-maxage=7`, `--audit-log-maxbackup=5` and `--audit-log-maxsize=50`.
 
 </details>
 
@@ -485,24 +822,59 @@ The flags and the two mounts follow [module 4.6, task 1](06-runtime-security-and
 <details>
 <summary>Solution</summary>
 
-Start on `practice-worker`, where Falco runs, and filter its alerts by the file and the namespace:
+Falco runs on `practice-worker`. Start there and filter its alerts by file and namespace:
 
-```console
-root@practice-worker:~# journalctl -u falco-modern-bpf --since -10min | grep 'file=/etc/shadow' | grep 'k8s_ns_name=m-runtime' | tail -1
+**Command**
+
+```bash
+journalctl -u falco-modern-bpf --since -10min | grep 'file=/etc/shadow' | grep 'k8s_ns_name=m-runtime' | tail -1
+```
+
+**Result**
+
+```text
 Nov 15 20:38:21 practice-worker falco[83315]: 20:38:21.937670546: Warning Sensitive file opened for reading by non-trusted program | file=/etc/shadow gparent=containerd-shim ggparent=<NA> gggparent=<NA> evt_type=openat user=root user_uid=0 user_loginuid=-1 process=cat proc_exepath=/bin/cat parent=sh command=cat /etc/shadow terminal=0 container_id=6698b5affca2 container_name=busybox container_image_repository=docker.io/library/busybox container_image_tag=1.36 k8s_pod_name=reporter-6b5d764586-xdrzz k8s_ns_name=m-runtime
 ```
 
-The alert comes from Falco's default rule `Sensitive file opened for reading by non-trusted program`, and it names the pod in `k8s_pod_name=`. On `practice-control-plane`, follow the pod to its Deployment and act on that, because scaling a ReplicaSet's pod away only brings a new one:
+The alert matches Falco's default rule `Sensitive file opened for reading by non-trusted program`. It identifies the pod in `k8s_pod_name=`. On `practice-control-plane`, find the pod's Deployment and act on the Deployment. Removing a pod owned by a ReplicaSet only causes a replacement:
 
-```console
-root@practice-control-plane:~# k -n m-runtime get pod <pod> -o jsonpath='{.metadata.ownerReferences[0].name}'   # the ReplicaSet: reporter-<hash>
+**Command**
+
+```bash
+k -n m-runtime get pod <pod> -o jsonpath='{.metadata.ownerReferences[0].name}'   # the ReplicaSet: reporter-<hash>
+```
+
+**Result**
+
+```text
 reporter-6b5d764586
-root@practice-control-plane:~# echo reporter > /root/mock/snooper.txt
-root@practice-control-plane:~# k -n m-runtime scale deploy reporter --replicas=0
+```
+
+**Command**
+
+```bash
+echo reporter > /root/mock/snooper.txt
+```
+
+**Result**
+
+```text
+No output.
+```
+
+**Command**
+
+```bash
+k -n m-runtime scale deploy reporter --replicas=0
+```
+
+**Result**
+
+```text
 deployment.apps/reporter scaled
 ```
 
-The transcript ran the first command with the name of the reporter pod from the alert in place of `<pod>`.
+The transcript uses the reporter pod's name from the alert in place of `<pod>`.
 
 </details>
 
@@ -525,12 +897,12 @@ The transcript ran the first command with the name of the reporter pod from the 
             type: RuntimeDefault
 ```
 
-`sleep` writes nothing, so the container needs no `emptyDir` to survive the read-only root.
+`sleep` does not write files, so the container does not need an `emptyDir` to run with a read-only root.
 
 </details>
 
 ## Scoring
 
-`score.sh` runs between two and six checks per task and splits the task's points evenly over them, rounded down, then prints each check, the points per task and the total.
+`score.sh` runs two to six checks for each task. It divides the task's points evenly among those checks, rounds down, then prints the checks, points for each task and the total.
 
-In the test run, on a cluster fresh from `reset.sh` and `setup.sh`, the score was `TOTAL: 0 of 100 points (0%).` After `./lab.sh exam solve 4`, which applies every solution above in order and took 5 minutes 57 seconds in the final run, it was `TOTAL: 100 of 100 points (100%).` A task scores only when its first check, the main change, passes, because without that rule an untouched cluster scored 18, since checks such as "the scheduler still runs" pass by themselves.
+In the test run, a cluster freshly prepared by `reset.sh` and `setup.sh` scored `TOTAL: 0 of 100 points (0%).` After `./lab.sh exam solve 4` applied the solutions in order, the score was `TOTAL: 100 of 100 points (100%).` The final run took 5 minutes 57 seconds. A task scores only if its first check, the main change, passes. Without this rule, an untouched cluster would score 18 because checks such as "the scheduler still runs" pass on their own.

@@ -6,18 +6,7 @@
 
 **You need:** the lab running (`./lab.sh start` starts or repairs it), and `./lab.sh ui` running in a spare terminal for Grafana (http://localhost:3000, `admin` / `k8s-lab-admin`).
 
-Most teams start with Grafana by clicking, adding a panel here and a dashboard there while Grafana saves them in its own database, and a year later three things have gone wrong:
-
-- Nobody knows which of the 200 dashboards still work.
-- A Grafana upgrade loses half of them.
-- Every environment looks different.
-
-This module does it the way platform teams do, with dashboards living as files in Git that reach the cluster like any other manifest. In this module you:
-
-1. build an SLO dashboard with variables
-2. find out why Grafana refuses to save it
-3. compare Grafana's own alerting with Prometheus' alerting
-4. follow one request from a trace to its log lines
+Dashboards created only by clicking live in Grafana's database, where they can be lost during an upgrade or drift between environments. Keeping dashboard files in Git gives the team a reviewable source of truth, and Grafana loads those files through provisioning. In this module you build an SLO dashboard, investigate why Grafana refuses an edit, compare Grafana alerts with Prometheus alerts, and follow a request from its trace to its logs.
 
 Time: about 45 minutes.
 
@@ -77,8 +66,15 @@ Whichever you choose, check where the notification actually goes, and step 4 sho
 
 ### 1. Look at the dashboard as code
 
-```console
-$ less platform-engineering/manifests/2.2-slo-dashboard.yaml
+**Command**
+
+```bash
+less platform-engineering/manifests/2.2-slo-dashboard.yaml
+```
+
+**Result**
+
+```text
 # Module 2.2: a dashboard as code. Grafana's sidecar loads every ConfigMap with the
 # label grafana_dashboard=1, in any namespace, and removes the dashboard when the ConfigMap goes.
 apiVersion: v1
@@ -101,7 +97,17 @@ data:
       "tags": [
 ...
 
-$ kubectl apply -f platform-engineering/manifests/2.2-slo-dashboard.yaml
+```
+
+**Command**
+
+```bash
+kubectl apply -f platform-engineering/manifests/2.2-slo-dashboard.yaml
+```
+
+**Result**
+
+```text
 namespace/course-dashboards created
 configmap/shop-slo-dashboard created
 ```
@@ -127,15 +133,29 @@ Grafana also offers a built-in variable, `$__rate_interval`, which picks a safe 
 
 ### 2. Feed it traffic, then break the backend
 
-```console
-$ ./platform-engineering/load.sh 300 &
+**Command**
+
+```bash
+./platform-engineering/load.sh 300 &
+```
+
+**Result**
+
+```text
 Sending about 5 requests per second to http://localhost:8080/api/orders for 300s. Press Ctrl-C to stop.
 ```
 
 Wait a minute, then look at the dashboard. Then:
 
-```console
-$ kubectl apply -f platform-engineering/manifests/3.13-faulty-pod.yaml
+**Command**
+
+```bash
+kubectl apply -f platform-engineering/manifests/3.13-faulty-pod.yaml
+```
+
+**Result**
+
+```text
 deployment.apps/backend-v1-faulty created
 ```
 
@@ -150,8 +170,15 @@ Switch `Window` between `1m`, `5m` and `30m` while the fault runs.
 
 With the faulty pod, the test run showed 89.7% availability and a burn rate of 10.3 over 5 minutes, still climbing, and the 503 responses appear as their own line in the status-code panel. The `1m` window jumps first, while `30m` barely moves. Remove the fault and keep the load running:
 
-```console
-$ kubectl delete -f platform-engineering/manifests/3.13-faulty-pod.yaml
+**Command**
+
+```bash
+kubectl delete -f platform-engineering/manifests/3.13-faulty-pod.yaml
+```
+
+**Result**
+
+```text
 deployment.apps "backend-v1-faulty" deleted
 ```
 
@@ -163,8 +190,15 @@ Edit any panel, change its title, and click Save.
 
 ### 4. A Grafana-managed alert
 
-```console
-$ cat platform-engineering/manifests/2.2-grafana-rule.json
+**Command**
+
+```bash
+cat platform-engineering/manifests/2.2-grafana-rule.json
+```
+
+**Result**
+
+```text
 {
   "uid": "shop-burn-grafana",
   "title": "Shop backend burns its error budget (Grafana-managed)",
@@ -186,11 +220,42 @@ $ cat platform-engineering/manifests/2.2-grafana-rule.json
   ]
 }
 
-$ P=k8s-lab-admin
-$ curl -s -u admin:$P -H 'Content-Type: application/json' -X POST localhost:3000/api/folders -d '{"uid":"course","title":"Course"}'
+```
+
+**Command**
+
+```bash
+P=k8s-lab-admin
+```
+
+**Result**
+
+```text
+No output.
+```
+
+**Command**
+
+```bash
+curl -s -u admin:$P -H 'Content-Type: application/json' -X POST localhost:3000/api/folders -d '{"uid":"course","title":"Course"}'
+```
+
+**Result**
+
+```text
 {"id":5,"uid":"course","orgId":0,"title":"Course","url":"/dashboards/f/course/course","hasAcl":false,"canSave":true,"canEdit":true,"canAdmin":true,"canDelete":true,"createdBy":"admin","created":"2026-11-15T10:46:01.405732036Z","updatedBy":"admin","updated":"2026-11-15T10:46:01.405732078Z","version":1}
 
-$ curl -s -u admin:$P -H 'Content-Type: application/json' -X POST localhost:3000/api/v1/provisioning/alert-rules -d @platform-engineering/manifests/2.2-grafana-rule.json
+```
+
+**Command**
+
+```bash
+curl -s -u admin:$P -H 'Content-Type: application/json' -X POST localhost:3000/api/v1/provisioning/alert-rules -d @platform-engineering/manifests/2.2-grafana-rule.json
+```
+
+**Result**
+
+```text
 {"id":1,"uid":"shop-burn-grafana","orgID":1,"folderUID":"course","ruleGroup":"course","title":"Shop backend burns its error budget (Grafana-managed)","condition":"C","data":[{"refId":"A","queryType":"","relativeTimeRange":{"from":300,"to":0},"datasourceUid":"prometheus","model":{"expr":"sum(rate(istio_requests_total{reporter=\"waypoint\", destination_canonical_service=\"backend\", response_code=~\"5..\"}[5m])) / sum(rate(istio_requests_total{reporter=\"waypoint\", destination_canonical_service=\"backend\"}[5m]))","instant":true,"intervalMs":1000,"maxDataPoints":43200,"refId":"A"}},{"refId":"C","queryType":"","relativeTimeRange":{"from":0,"to":0},"datasourceUid":"__expr__","model":{"conditions":[{"evaluator":{"params":[0.144],"type":"gt"}}],"expression":"A","intervalMs":1000,"maxDataPoints":43200,"refId":"C","type":"threshold"}}],"updated":"2026-11-15T10:46:01.455053289Z","noDataState":"OK","execErrState":"Error","for":"1m","annotations":{"summary":"Same condition as module 2.1, evaluated by Grafana"},"labels":{"severity":"page"},"provenance":"api","isPaused":false,"notification_settings":null,"record":null}
 ```
 
@@ -256,9 +321,27 @@ These two links broke earlier in the course's life, because the data source sett
 
 ## Clean up
 
-```console
-$ kill %1 2>/dev/null
-$ ./platform-engineering/reset.sh
+**Command**
+
+```bash
+kill %1 2>/dev/null
+```
+
+**Result**
+
+```text
+No output.
+```
+
+**Command**
+
+```bash
+./platform-engineering/reset.sh
+```
+
+**Result**
+
+```text
 Removing course rules from the shop namespace
 Applying the baseline Istio config from manifests/istio
 Turning off the backend experiment settings

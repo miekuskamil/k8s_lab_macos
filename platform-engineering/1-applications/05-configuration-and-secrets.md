@@ -4,7 +4,7 @@
 
 **Before this module:** [module 1.2](02-building-and-running-applications.md) for pods and Deployments.
 
-The same image runs in testing and in production, which means everything that differs between the two has to come from outside the image: settings, passwords, how much CPU the app gets, and which API calls it may make. This module is about that outside layer. It covers ConfigMaps and Secrets, requests and limits with the namespace rules that enforce them, ServiceAccounts and RBAC for the app's own API calls, the security context, and resources that extend Kubernetes itself. It is the largest of the five application modules, has twelve tasks, and takes about 1 hour 45 minutes.
+An image should not need a rebuild just because production uses a different setting or password than testing. Kubernetes keeps those values outside the image, and it can also control the resources and API access each app receives. This module connects those controls: ConfigMaps and Secrets for settings, requests and limits for CPU and memory, namespace rules for shared resources, and ServiceAccounts and security contexts for permissions. It also introduces resources that extend Kubernetes. There are twelve tasks, and they take about 1 hour 45 minutes.
 
 ## The module in one table
 
@@ -116,8 +116,15 @@ RBAC has no deny rules because a list of grants is easy to audit: reading the bi
 
 **Time budget:** 5 minutes. **Host:** `practice-control-plane`.
 
-```console
-$ ./lab.sh task setup 1.5.1
+**Command**
+
+```bash
+./lab.sh task setup 1.5.1
+```
+
+**Result**
+
+```text
 == setup task 1.5.1
 shop.currency=EUR
 shop.page-size=20
@@ -154,16 +161,63 @@ spec:
       name: app-config
 ```
 
-```console
-root@practice-control-plane:~# k -n config create cm app-config --from-file=/opt/apps/4.1/app.properties --from-literal=LOG_LEVEL=debug
+**Command**
+
+```bash
+k -n config create cm app-config --from-file=/opt/apps/4.1/app.properties --from-literal=LOG_LEVEL=debug
+```
+
+**Result**
+
+```text
 configmap/app-config created
-root@practice-control-plane:~# k apply -f /opt/apps/4.1/pod.yaml
+```
+
+**Command**
+
+```bash
+k apply -f /opt/apps/4.1/pod.yaml
+```
+
+**Result**
+
+```text
 pod/app created
-root@practice-control-plane:~# k -n config wait pod app --for=condition=Ready
+```
+
+**Command**
+
+```bash
+k -n config wait pod app --for=condition=Ready
+```
+
+**Result**
+
+```text
 pod/app condition met
-root@practice-control-plane:~# k -n config exec app -- printenv LOG_LEVEL
+```
+
+**Command**
+
+```bash
+k -n config exec app -- printenv LOG_LEVEL
+```
+
+**Result**
+
+```text
 debug
-root@practice-control-plane:~# k -n config exec app -- ls /etc/app
+```
+
+**Command**
+
+```bash
+k -n config exec app -- ls /etc/app
+```
+
+**Result**
+
+```text
 LOG_LEVEL
 app.properties
 ```
@@ -172,8 +226,15 @@ The volume shows every key as a file, `LOG_LEVEL` included. `items` in the volum
 
 </details>
 
-```console
-$ ./lab.sh task check 1.5.1
+**Command**
+
+```bash
+./lab.sh task check 1.5.1
+```
+
+**Result**
+
+```text
 == check task 1.5.1
   PASS  ConfigMap app-config has the keys app.properties and LOG_LEVEL=debug
   PASS  pod app has LOG_LEVEL=debug in its environment
@@ -220,16 +281,63 @@ spec:
         path: password
 ```
 
-```console
-root@practice-control-plane:~# k -n secrets create secret generic db-credentials --from-literal=user=admin --from-literal=password=S3cr3t-pw
+**Command**
+
+```bash
+k -n secrets create secret generic db-credentials --from-literal=user=admin --from-literal=password=S3cr3t-pw
+```
+
+**Result**
+
+```text
 secret/db-credentials created
-root@practice-control-plane:~# k apply -f /opt/apps/4.2/pod.yaml
+```
+
+**Command**
+
+```bash
+k apply -f /opt/apps/4.2/pod.yaml
+```
+
+**Result**
+
+```text
 pod/db-client created
-root@practice-control-plane:~# k -n secrets wait pod db-client --for=condition=Ready
+```
+
+**Command**
+
+```bash
+k -n secrets wait pod db-client --for=condition=Ready
+```
+
+**Result**
+
+```text
 pod/db-client condition met
-root@practice-control-plane:~# k -n secrets exec db-client -- printenv DB_USER
+```
+
+**Command**
+
+```bash
+k -n secrets exec db-client -- printenv DB_USER
+```
+
+**Result**
+
+```text
 admin
-root@practice-control-plane:~# k -n secrets exec db-client -- ls -lL /etc/db
+```
+
+**Command**
+
+```bash
+k -n secrets exec db-client -- ls -lL /etc/db
+```
+
+**Result**
+
+```text
 total 4
 -r--------    1 root     root             9 Nov 20 10:47 password
 ```
@@ -238,8 +346,15 @@ total 4
 
 </details>
 
-```console
-$ ./lab.sh task check 1.5.2
+**Command**
+
+```bash
+./lab.sh task check 1.5.2
+```
+
+**Result**
+
+```text
 == check task 1.5.2
   PASS  Secret db-credentials holds user=admin and password=S3cr3t-pw
   PASS  pod db-client has DB_USER=admin from the Secret
@@ -252,8 +367,15 @@ $ ./lab.sh task check 1.5.2
 
 **Time budget:** 6 minutes. **Host:** `practice-control-plane`.
 
-```console
-$ ./lab.sh task setup 1.5.3
+**Command**
+
+```bash
+./lab.sh task setup 1.5.3
+```
+
+**Result**
+
+```text
 == setup task 1.5.3
 NAME                         DATA   AGE
 configmap/kube-root-ca.crt   1      1s
@@ -270,20 +392,89 @@ deployment.apps/web   2/2     2            2           1s
 
 `kubectl create cm` has no flag for `immutable`, so generate the YAML and add the field at the top level. `kubectl set env --from` then points the variable at the new ConfigMap, which changes the template and rolls out new pods:
 
-```console
-root@practice-control-plane:~# k -n config-roll create cm web-config-v2 --from-literal=COLOR=green $do > /opt/apps/4.3-cm.yaml
-root@practice-control-plane:~# echo 'immutable: true' >> /opt/apps/4.3-cm.yaml
-root@practice-control-plane:~# k apply -f /opt/apps/4.3-cm.yaml
+**Command**
+
+```bash
+k -n config-roll create cm web-config-v2 --from-literal=COLOR=green $do > /opt/apps/4.3-cm.yaml
+```
+
+**Result**
+
+```text
+No output.
+```
+
+**Command**
+
+```bash
+echo 'immutable: true' >> /opt/apps/4.3-cm.yaml
+```
+
+**Result**
+
+```text
+No output.
+```
+
+**Command**
+
+```bash
+k apply -f /opt/apps/4.3-cm.yaml
+```
+
+**Result**
+
+```text
 configmap/web-config-v2 created
-root@practice-control-plane:~# k -n config-roll set env deploy/web --keys=COLOR --from=configmap/web-config-v2
+```
+
+**Command**
+
+```bash
+k -n config-roll set env deploy/web --keys=COLOR --from=configmap/web-config-v2
+```
+
+**Result**
+
+```text
 deployment.apps/web env updated
-root@practice-control-plane:~# k -n config-roll rollout status deploy web
+```
+
+**Command**
+
+```bash
+k -n config-roll rollout status deploy web
+```
+
+**Result**
+
+```text
 ...
 deployment "web" successfully rolled out
-root@practice-control-plane:~# k -n config-roll logs -l app=web --tail=1
+```
+
+**Command**
+
+```bash
+k -n config-roll logs -l app=web --tail=1
+```
+
+**Result**
+
+```text
 color=green
 color=green
-root@practice-control-plane:~# k -n config-roll patch cm web-config-v2 -p '{"data":{"COLOR":"blue"}}'
+```
+
+**Command**
+
+```bash
+k -n config-roll patch cm web-config-v2 -p '{"data":{"COLOR":"blue"}}'
+```
+
+**Result**
+
+```text
 The ConfigMap "web-config-v2" is invalid: data: Forbidden: field is immutable when `immutable` is set
 ```
 
@@ -291,8 +482,15 @@ The last command proves the ConfigMap is immutable. Changing `web-config` in pla
 
 </details>
 
-```console
-$ ./lab.sh task check 1.5.3
+**Command**
+
+```bash
+./lab.sh task check 1.5.3
+```
+
+**Result**
+
+```text
 == check task 1.5.3
   PASS  ConfigMap web-config-v2 holds COLOR=green and is immutable
   PASS  Deployment web reads COLOR from web-config-v2
@@ -305,8 +503,15 @@ $ ./lab.sh task check 1.5.3
 
 **Time budget:** 5 minutes. **Host:** `practice-control-plane`.
 
-```console
-$ ./lab.sh task setup 1.5.4
+**Command**
+
+```bash
+./lab.sh task setup 1.5.4
+```
+
+**Result**
+
+```text
 == setup task 1.5.4
 NAME     READY   UP-TO-DATE   AVAILABLE   AGE
 worker   0/3     0            0           3s
@@ -319,10 +524,27 @@ worker   0/3     0            0           3s
 
 No pod exists, so the reason sits in the events of the ReplicaSet that tried to create them:
 
-```console
-root@practice-control-plane:~# k -n quota-team events --types=Warning | tail -1
+**Command**
+
+```bash
+k -n quota-team events --types=Warning | tail -1
+```
+
+**Result**
+
+```text
 11s (x6 over 91s)   Warning   FailedCreate   ReplicaSet/worker-84fb7df9d5   (combined from similar events): Error creating: pods "worker-84fb7df9d5-2kx5g" is forbidden: failed quota: compute: must specify limits.cpu for: busybox; limits.memory for: busybox; requests.cpu for: busybox; requests.memory for: busybox
-root@practice-control-plane:~# k -n quota-team describe quota compute
+```
+
+**Command**
+
+```bash
+k -n quota-team describe quota compute
+```
+
+**Result**
+
+```text
 Name:            compute
 Namespace:       quota-team
 Resource         Used  Hard
@@ -331,12 +553,42 @@ limits.cpu       0     1
 limits.memory    0     1Gi
 requests.cpu     0     500m
 requests.memory  0     512Mi
-root@practice-control-plane:~# k -n quota-team set resources deploy worker --requests=cpu=100m,memory=64Mi --limits=cpu=200m,memory=128Mi
+```
+
+**Command**
+
+```bash
+k -n quota-team set resources deploy worker --requests=cpu=100m,memory=64Mi --limits=cpu=200m,memory=128Mi
+```
+
+**Result**
+
+```text
 deployment.apps/worker resource requirements updated
-root@practice-control-plane:~# k -n quota-team rollout status deploy worker
+```
+
+**Command**
+
+```bash
+k -n quota-team rollout status deploy worker
+```
+
+**Result**
+
+```text
 ...
 deployment "worker" successfully rolled out
-root@practice-control-plane:~# k -n quota-team describe quota compute | tail -5
+```
+
+**Command**
+
+```bash
+k -n quota-team describe quota compute | tail -5
+```
+
+**Result**
+
+```text
 --------         ----   ----
 limits.cpu       600m   1
 limits.memory    384Mi  1Gi
@@ -348,8 +600,15 @@ The quota names all four numbers, so the pod must name all four too. Three pods 
 
 </details>
 
-```console
-$ ./lab.sh task check 1.5.4
+**Command**
+
+```bash
+./lab.sh task check 1.5.4
+```
+
+**Result**
+
+```text
 == check task 1.5.4
   PASS  worker's container requests 100m CPU and 64Mi, limited to 200m and 128Mi
   PASS  all 3 replicas are ready
@@ -385,14 +644,51 @@ spec:
       memory: 256Mi
 ```
 
-```console
-root@practice-control-plane:~# k apply -f /opt/apps/4.5/limitrange.yaml
+**Command**
+
+```bash
+k apply -f /opt/apps/4.5/limitrange.yaml
+```
+
+**Result**
+
+```text
 limitrange/container-defaults created
-root@practice-control-plane:~# k -n limits run plain --image=busybox:1.36 -- sleep 1d
+```
+
+**Command**
+
+```bash
+k -n limits run plain --image=busybox:1.36 -- sleep 1d
+```
+
+**Result**
+
+```text
 pod/plain created
-root@practice-control-plane:~# k -n limits get pod plain -o jsonpath='{.spec.containers[0].resources}{"\n"}'
+```
+
+**Command**
+
+```bash
+k -n limits get pod plain -o jsonpath='{.spec.containers[0].resources}{"\n"}'
+```
+
+**Result**
+
+```text
 {"limits":{"cpu":"200m","memory":"128Mi"},"requests":{"cpu":"50m","memory":"64Mi"}}
-root@practice-control-plane:~# k -n limits describe limitrange container-defaults
+```
+
+**Command**
+
+```bash
+k -n limits describe limitrange container-defaults
+```
+
+**Result**
+
+```text
 Name:       container-defaults
 Namespace:  limits
 Type        Resource  Min  Max    Default Request  Default Limit  Max Limit/Request Ratio
@@ -405,8 +701,15 @@ Container   cpu       -    -      50m              200m           -
 
 </details>
 
-```console
-$ ./lab.sh task check 1.5.5
+**Command**
+
+```bash
+./lab.sh task check 1.5.5
+```
+
+**Result**
+
+```text
 == check task 1.5.5
   PASS  LimitRange container-defaults: default 200m/128Mi, default request 50m/64Mi, max memory 256Mi
   PASS  pod plain got the defaults although its spec names none
@@ -427,15 +730,63 @@ $ ./lab.sh task check 1.5.5
 
 `kubectl create quota` takes every limit in one `--hard` list:
 
-```console
-root@practice-control-plane:~# k -n team-a create quota team-a-quota --hard=pods=5,requests.cpu=1,requests.memory=1Gi,limits.cpu=2,limits.memory=2Gi,services=4
+**Command**
+
+```bash
+k -n team-a create quota team-a-quota --hard=pods=5,requests.cpu=1,requests.memory=1Gi,limits.cpu=2,limits.memory=2Gi,services=4
+```
+
+**Result**
+
+```text
 resourcequota/team-a-quota created
-root@practice-control-plane:~# k -n team-a scale deploy filler --replicas=6
+```
+
+**Command**
+
+```bash
+k -n team-a scale deploy filler --replicas=6
+```
+
+**Result**
+
+```text
 deployment.apps/filler scaled
-root@practice-control-plane:~# k -n team-a events --types=Warning | grep 'exceeded quota' | tail -1 > /opt/apps/4.6/reason.txt
-root@practice-control-plane:~# cat /opt/apps/4.6/reason.txt
+```
+
+**Command**
+
+```bash
+k -n team-a events --types=Warning | grep 'exceeded quota' | tail -1 > /opt/apps/4.6/reason.txt
+```
+
+**Result**
+
+```text
+No output.
+```
+
+**Command**
+
+```bash
+cat /opt/apps/4.6/reason.txt
+```
+
+**Result**
+
+```text
 0s          Warning   FailedCreate   ReplicaSet/filler-7c76885b6b   Error creating: pods "filler-7c76885b6b-4q9jj" is forbidden: exceeded quota: team-a-quota, requested: pods=1, used: pods=5, limited: pods=5
-root@practice-control-plane:~# k -n team-a describe quota team-a-quota
+```
+
+**Command**
+
+```bash
+k -n team-a describe quota team-a-quota
+```
+
+**Result**
+
+```text
 Name:            team-a-quota
 Namespace:       team-a
 Resource         Used   Hard
@@ -452,8 +803,15 @@ The pod count ran out first, while CPU and memory had room left: 5 pods of 50m e
 
 </details>
 
-```console
-$ ./lab.sh task check 1.5.6
+**Command**
+
+```bash
+./lab.sh task check 1.5.6
+```
+
+**Result**
+
+```text
 == check task 1.5.6
   PASS  ResourceQuota team-a-quota: 5 pods, 1 CPU and 1Gi requested, 2 CPU and 2Gi limits, 4 Services
   PASS  Deployment filler asks for 6 replicas and runs 5
@@ -465,8 +823,15 @@ $ ./lab.sh task check 1.5.6
 
 **Time budget:** 7 minutes. **Host:** `practice-control-plane`.
 
-```console
-$ ./lab.sh task setup 1.5.7
+**Command**
+
+```bash
+./lab.sh task setup 1.5.7
+```
+
+**Result**
+
+```text
 == setup task 1.5.7
 NAME                          READY   UP-TO-DATE   AVAILABLE   AGE
 deployment.apps/reporter      1/1     1            1           4s
@@ -484,25 +849,103 @@ serviceaccount/default   5s
 <details>
 <summary>Solution</summary>
 
-```console
-root@practice-control-plane:~# k -n sa-apps create sa reporter
+**Command**
+
+```bash
+k -n sa-apps create sa reporter
+```
+
+**Result**
+
+```text
 serviceaccount/reporter created
-root@practice-control-plane:~# k -n sa-apps set serviceaccount deploy reporter reporter
+```
+
+**Command**
+
+```bash
+k -n sa-apps set serviceaccount deploy reporter reporter
+```
+
+**Result**
+
+```text
 deployment.apps/reporter serviceaccount updated
-root@practice-control-plane:~# k -n sa-apps patch deploy static-site -p '{"spec":{"template":{"spec":{"automountServiceAccountToken":false}}}}'
+```
+
+**Command**
+
+```bash
+k -n sa-apps patch deploy static-site -p '{"spec":{"template":{"spec":{"automountServiceAccountToken":false}}}}'
+```
+
+**Result**
+
+```text
 deployment.apps/static-site patched
-root@practice-control-plane:~# k -n sa-apps create token reporter --duration=2h > /opt/apps/4.7/token.txt
-root@practice-control-plane:~# k config set-credentials ckad-reporter --token=$(cat /opt/apps/4.7/token.txt)
+```
+
+**Command**
+
+```bash
+k -n sa-apps create token reporter --duration=2h > /opt/apps/4.7/token.txt
+```
+
+**Result**
+
+```text
+No output.
+```
+
+**Command**
+
+```bash
+k config set-credentials ckad-reporter --token=$(cat /opt/apps/4.7/token.txt)
+```
+
+**Result**
+
+```text
 User "ckad-reporter" set.
-root@practice-control-plane:~# k --user=ckad-reporter auth whoami
+```
+
+**Command**
+
+```bash
+k --user=ckad-reporter auth whoami
+```
+
+**Result**
+
+```text
 ATTRIBUTE                                           VALUE
 Username                                            system:serviceaccount:sa-apps:reporter
 UID                                                 3767b2a5-00d8-4ef3-9ce0-1180047f37d8
 Groups                                              [system:serviceaccounts system:serviceaccounts:sa-apps system:authenticated]
 Extra: authentication.kubernetes.io/credential-id   [JTI=b8f60952-db4a-443b-8117-b163971a0cb0]
-root@practice-control-plane:~# k --user=ckad-reporter -n sa-apps get pods
+```
+
+**Command**
+
+```bash
+k --user=ckad-reporter -n sa-apps get pods
+```
+
+**Result**
+
+```text
 Error from server (Forbidden): pods is forbidden: User "system:serviceaccount:sa-apps:reporter" cannot list resource "pods" in API group "" in the namespace "sa-apps"
-root@practice-control-plane:~# k -n sa-apps exec deploy/static-site -- ls /var/run/secrets/kubernetes.io/serviceaccount
+```
+
+**Command**
+
+```bash
+k -n sa-apps exec deploy/static-site -- ls /var/run/secrets/kubernetes.io/serviceaccount
+```
+
+**Result**
+
+```text
 ls: /var/run/secrets/kubernetes.io/serviceaccount: No such file or directory
 command terminated with exit code 1
 ```
@@ -511,8 +954,15 @@ command terminated with exit code 1
 
 </details>
 
-```console
-$ ./lab.sh task check 1.5.7
+**Command**
+
+```bash
+./lab.sh task check 1.5.7
+```
+
+**Result**
+
+```text
 == check task 1.5.7
   PASS  Deployment reporter runs as ServiceAccount reporter
   PASS  the reporter pod's token names system:serviceaccount:sa-apps:reporter
@@ -533,10 +983,27 @@ $ ./lab.sh task check 1.5.7
 
 `kubectl create role` writes one rule per command, so create the role for Deployments, then add a second rule for pods with `k -n ci edit role deployer`:
 
-```console
-root@practice-control-plane:~# k -n ci create sa deployer
+**Command**
+
+```bash
+k -n ci create sa deployer
+```
+
+**Result**
+
+```text
 serviceaccount/deployer created
-root@practice-control-plane:~# k -n ci create role deployer --verb=get,list,watch,create,update,patch --resource=deployments
+```
+
+**Command**
+
+```bash
+k -n ci create role deployer --verb=get,list,watch,create,update,patch --resource=deployments
+```
+
+**Result**
+
+```text
 role.rbac.authorization.k8s.io/deployer created
 ```
 
@@ -550,14 +1017,51 @@ rules:
   verbs: ["get", "list"]
 ```
 
-```console
-root@practice-control-plane:~# k -n ci create rolebinding deployer --role=deployer --serviceaccount=ci:deployer
+**Command**
+
+```bash
+k -n ci create rolebinding deployer --role=deployer --serviceaccount=ci:deployer
+```
+
+**Result**
+
+```text
 rolebinding.rbac.authorization.k8s.io/deployer created
-root@practice-control-plane:~# k auth can-i patch deployments -n ci --as=system:serviceaccount:ci:deployer
+```
+
+**Command**
+
+```bash
+k auth can-i patch deployments -n ci --as=system:serviceaccount:ci:deployer
+```
+
+**Result**
+
+```text
 yes
-root@practice-control-plane:~# k auth can-i get pods/log -n ci --as=system:serviceaccount:ci:deployer
+```
+
+**Command**
+
+```bash
+k auth can-i get pods/log -n ci --as=system:serviceaccount:ci:deployer
+```
+
+**Result**
+
+```text
 yes
-root@practice-control-plane:~# k auth can-i delete deployments -n ci --as=system:serviceaccount:ci:deployer
+```
+
+**Command**
+
+```bash
+k auth can-i delete deployments -n ci --as=system:serviceaccount:ci:deployer
+```
+
+**Result**
+
+```text
 no
 ```
 
@@ -565,8 +1069,15 @@ Pods live in the core API group, written `""`, and Deployments in `apps`; `kubec
 
 </details>
 
-```console
-$ ./lab.sh task check 1.5.8
+**Command**
+
+```bash
+./lab.sh task check 1.5.8
+```
+
+**Result**
+
+```text
 == check task 1.5.8
   PASS  deployer may create, update and patch deployments in ci
   PASS  deployer may get and list pods and read pod logs in ci
@@ -579,8 +1090,15 @@ $ ./lab.sh task check 1.5.8
 
 **Time budget:** 6 minutes. **Host:** `practice-control-plane`.
 
-```console
-$ ./lab.sh task setup 1.5.9
+**Command**
+
+```bash
+./lab.sh task setup 1.5.9
+```
+
+**Result**
+
+```text
 == setup task 1.5.9
 11:02:27 wget: server returned error: HTTP/1.1 403 Forbidden
 ```
@@ -592,15 +1110,52 @@ $ ./lab.sh task setup 1.5.9
 
 A 403 means the API server knows who calls and refuses the request, so the fix is RBAC, in the namespace whose pods the watcher reads:
 
-```console
-root@practice-control-plane:~# k -n observer logs watcher --tail=2
+**Command**
+
+```bash
+k -n observer logs watcher --tail=2
+```
+
+**Result**
+
+```text
 11:02:42 wget: server returned error: HTTP/1.1 403 Forbidden
 11:02:47 wget: server returned error: HTTP/1.1 403 Forbidden
-root@practice-control-plane:~# k -n shop-front create role pod-reader --verb=get,list --resource=pods
+```
+
+**Command**
+
+```bash
+k -n shop-front create role pod-reader --verb=get,list --resource=pods
+```
+
+**Result**
+
+```text
 role.rbac.authorization.k8s.io/pod-reader created
-root@practice-control-plane:~# k -n shop-front create rolebinding watcher-reads-pods --role=pod-reader --serviceaccount=observer:watcher
+```
+
+**Command**
+
+```bash
+k -n shop-front create rolebinding watcher-reads-pods --role=pod-reader --serviceaccount=observer:watcher
+```
+
+**Result**
+
+```text
 rolebinding.rbac.authorization.k8s.io/watcher-reads-pods created
-root@practice-control-plane:~# k -n observer logs watcher --tail=1
+```
+
+**Command**
+
+```bash
+k -n observer logs watcher --tail=1
+```
+
+**Result**
+
+```text
 11:02:52 listed 2 running pods in shop-front
 ```
 
@@ -608,8 +1163,15 @@ The RoleBinding sits in `shop-front` and names a ServiceAccount from `observer`,
 
 </details>
 
-```console
-$ ./lab.sh task check 1.5.9
+**Command**
+
+```bash
+./lab.sh task check 1.5.9
+```
+
+**Result**
+
+```text
 == check task 1.5.9
   PASS  watcher may list pods in shop-front
   PASS  watcher may not list pods in other namespaces, or delete them
@@ -621,8 +1183,15 @@ $ ./lab.sh task check 1.5.9
 
 **Time budget:** 7 minutes. **Host:** `practice-control-plane`.
 
-```console
-$ ./lab.sh task setup 1.5.10
+**Command**
+
+```bash
+./lab.sh task setup 1.5.10
+```
+
+**Result**
+
+```text
 == setup task 1.5.10
 uid=0(root) gid=0(root) groups=0(root),10(wheel)
 ```
@@ -657,18 +1226,65 @@ spec:
         emptyDir: {}
 ```
 
-```console
-root@practice-control-plane:~# k -n secure patch deploy api --patch-file /opt/apps/4.10/patch.yaml
+**Command**
+
+```bash
+k -n secure patch deploy api --patch-file /opt/apps/4.10/patch.yaml
+```
+
+**Result**
+
+```text
 deployment.apps/api patched
-root@practice-control-plane:~# k -n secure rollout status deploy api
+```
+
+**Command**
+
+```bash
+k -n secure rollout status deploy api
+```
+
+**Result**
+
+```text
 ...
 deployment "api" successfully rolled out
-root@practice-control-plane:~# k -n secure exec deploy/api -- id
+```
+
+**Command**
+
+```bash
+k -n secure exec deploy/api -- id
+```
+
+**Result**
+
+```text
 uid=1000 gid=3000 groups=2000,3000
-root@practice-control-plane:~# k -n secure exec deploy/api -- touch /etc/x
+```
+
+**Command**
+
+```bash
+k -n secure exec deploy/api -- touch /etc/x
+```
+
+**Result**
+
+```text
 touch: /etc/x: Read-only file system
 command terminated with exit code 1
-root@practice-control-plane:~# k -n secure exec deploy/api -- ls -ln /tmp
+```
+
+**Command**
+
+```bash
+k -n secure exec deploy/api -- ls -ln /tmp
+```
+
+**Result**
+
+```text
 total 4
 -rw-r--r--    1 1000     2000            29 Nov 20 10:52 heartbeat
 ```
@@ -677,8 +1293,15 @@ The heartbeat file belongs to user 1000 and group 2000, because the kubelet give
 
 </details>
 
-```console
-$ ./lab.sh task check 1.5.10
+**Command**
+
+```bash
+./lab.sh task check 1.5.10
+```
+
+**Result**
+
+```text
 == check task 1.5.10
   PASS  the process runs as uid 1000, gid 3000, with group 2000
   PASS  no privilege escalation, every capability dropped, root file system read-only
@@ -690,8 +1313,15 @@ $ ./lab.sh task check 1.5.10
 
 **Time budget:** 6 minutes. **Host:** `practice-control-plane`.
 
-```console
-$ ./lab.sh task setup 1.5.11
+**Command**
+
+```bash
+./lab.sh task setup 1.5.11
+```
+
+**Result**
+
+```text
 == setup task 1.5.11
 backups.ckad.io                                         Namespaced   v1(storage)         2026-11-20T10:53:02Z
 ```
@@ -706,11 +1336,28 @@ backups.ckad.io                                         Namespaced   v1(storage)
 
 Discover the type first: its name, short name and version, then its fields:
 
-```console
-root@practice-control-plane:~# k api-resources --api-group=ckad.io
+**Command**
+
+```bash
+k api-resources --api-group=ckad.io
+```
+
+**Result**
+
+```text
 NAME      SHORTNAMES   APIVERSION   NAMESPACED   KIND
 backups   bk           ckad.io/v1   true         Backup
-root@practice-control-plane:~# k explain backup.spec
+```
+
+**Command**
+
+```bash
+k explain backup.spec
+```
+
+**Result**
+
+```text
 GROUP:      ckad.io
 KIND:       Backup
 VERSION:    v1
@@ -727,9 +1374,30 @@ FIELDS:
   target	<string> -required-
     The database the backup copies.
 
-root@practice-control-plane:~# k get crd backups.ckad.io -o jsonpath='{.spec.versions[0].schema.openAPIV3Schema.properties.spec.properties.retentionDays}{"\n"}'
+```
+
+**Command**
+
+```bash
+k get crd backups.ckad.io -o jsonpath='{.spec.versions[0].schema.openAPIV3Schema.properties.spec.properties.retentionDays}{"\n"}'
+```
+
+**Result**
+
+```text
 {"description":"How many days a backup is kept.","maximum":30,"minimum":1,"type":"integer"}
-root@practice-control-plane:~# echo 30 > /opt/apps/4.11/max-retention.txt
+```
+
+**Command**
+
+```bash
+echo 30 > /opt/apps/4.11/max-retention.txt
+```
+
+**Result**
+
+```text
+No output.
 ```
 
 `kubectl explain` shows the descriptions but not the limits, so the schema itself in the CRD answers part 1. Then write the object with the field names that `explain` listed:
@@ -746,11 +1414,39 @@ spec:
   retentionDays: 7
 ```
 
-```console
-root@practice-control-plane:~# k apply -f /opt/apps/4.11/nightly.yaml
+**Command**
+
+```bash
+k apply -f /opt/apps/4.11/nightly.yaml
+```
+
+**Result**
+
+```text
 backup.ckad.io/nightly created
-root@practice-control-plane:~# k get backups -A > /opt/apps/4.11/backups.txt
-root@practice-control-plane:~# cat /opt/apps/4.11/backups.txt
+```
+
+**Command**
+
+```bash
+k get backups -A > /opt/apps/4.11/backups.txt
+```
+
+**Result**
+
+```text
+No output.
+```
+
+**Command**
+
+```bash
+cat /opt/apps/4.11/backups.txt
+```
+
+**Result**
+
+```text
 NAMESPACE   NAME      SCHEDULE    TARGET      KEEP
 crd-demo    nightly   0 2 * * *   postgres    7
 crd-other   weekly    0 3 * * 0   orders-db   30
@@ -760,8 +1456,15 @@ The columns `SCHEDULE`, `TARGET` and `KEEP` come from the CRD's `additionalPrint
 
 </details>
 
-```console
-$ ./lab.sh task check 1.5.11
+**Command**
+
+```bash
+./lab.sh task check 1.5.11
+```
+
+**Result**
+
+```text
 == check task 1.5.11
   PASS  Backup nightly in crd-demo: 0 2 * * *, target postgres, kept 7 days
   PASS  /opt/apps/4.11/backups.txt lists the Backups of every namespace
@@ -773,8 +1476,15 @@ $ ./lab.sh task check 1.5.11
 
 **Time budget:** 7 minutes. **Host:** `practice-control-plane`.
 
-```console
-$ ./lab.sh task setup 1.5.12
+**Command**
+
+```bash
+./lab.sh task setup 1.5.12
+```
+
+**Result**
+
+```text
 == setup task 1.5.12
 Warning: would violate PodSecurity "restricted:latest": allowPrivilegeEscalation != false (container "busybox" must set securityContext.allowPrivilegeEscalation=false), unrestricted capabilities (container "busybox" must set securityContext.capabilities.drop=["ALL"]), runAsNonRoot != true (pod or container "busybox" must set securityContext.runAsNonRoot=true), seccompProfile (pod or container "busybox" must set securityContext.seccompProfile.type to "RuntimeDefault" or "Localhost")
 NAME   READY   UP-TO-DATE   AVAILABLE   AGE
@@ -788,8 +1498,15 @@ web    0/1     0            0           3s
 
 The Deployment exists, so the API server accepted it, but its ReplicaSet fails to create pods, and the reason sits in the ReplicaSet's events:
 
-```console
-root@practice-control-plane:~# k -n restricted-apps describe rs -l app=web | grep FailedCreate | tail -1
+**Command**
+
+```bash
+k -n restricted-apps describe rs -l app=web | grep FailedCreate | tail -1
+```
+
+**Result**
+
+```text
   Warning  FailedCreate  71s (x6 over 2m31s)  replicaset-controller  (combined from similar events): Error creating: pods "web-774b4f4598-7j8th" is forbidden: violates PodSecurity "restricted:latest": allowPrivilegeEscalation != false (container "busybox" must set securityContext.allowPrivilegeEscalation=false), unrestricted capabilities (container "busybox" must set securityContext.capabilities.drop=["ALL"]), runAsNonRoot != true (pod or container "busybox" must set securityContext.runAsNonRoot=true), seccompProfile (pod or container "busybox" must set securityContext.seccompProfile.type to "RuntimeDefault" or "Localhost")
 ```
 
@@ -812,13 +1529,40 @@ spec:
             drop: ["ALL"]
 ```
 
-```console
-root@practice-control-plane:~# k -n restricted-apps patch deploy web --patch-file /opt/apps/4.12/patch.yaml
+**Command**
+
+```bash
+k -n restricted-apps patch deploy web --patch-file /opt/apps/4.12/patch.yaml
+```
+
+**Result**
+
+```text
 deployment.apps/web patched
-root@practice-control-plane:~# k -n restricted-apps rollout status deploy web
+```
+
+**Command**
+
+```bash
+k -n restricted-apps rollout status deploy web
+```
+
+**Result**
+
+```text
 Waiting for deployment "web" rollout to finish: 0 of 1 updated replicas are available...
 deployment "web" successfully rolled out
-root@practice-control-plane:~# k -n restricted-apps exec deploy/web -- wget -qO- http://localhost:8080
+```
+
+**Command**
+
+```bash
+k -n restricted-apps exec deploy/web -- wget -qO- http://localhost:8080
+```
+
+**Result**
+
+```text
 hello
 ```
 
@@ -826,8 +1570,15 @@ Port 8080 works for user 1000 because only ports below 1024 need the capability 
 
 </details>
 
-```console
-$ ./lab.sh task check 1.5.12
+**Command**
+
+```bash
+./lab.sh task check 1.5.12
+```
+
+**Result**
+
+```text
 == check task 1.5.12
   PASS  Deployment web has a ready pod
   PASS  the namespace still enforces restricted

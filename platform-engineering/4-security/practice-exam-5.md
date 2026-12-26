@@ -2,16 +2,23 @@
 
 > New to a term here? The [glossary](../glossary.md#the-practice-cluster-and-the-security-modules) explains every term the security modules use.
 
-**Before this practice exam:** [practice exam 4](practice-exam-4.md) under time, all tasks of modules 4.1 to 4.7, and the [practice cluster](../practice-cluster.md) and the [Lima VM](../../README.md#the-vm-for-the-kernel-tasks), both freshly reset.
+**Before this practice exam:** complete [practice exam 4](practice-exam-4.md) under time, try all tasks in modules 4.1 to 4.7, and reset both the [practice cluster](../practice-cluster.md) and the [Lima VM](../../README.md#the-vm-for-the-kernel-tasks).
 
-Practice exam 4 checks that you know each topic, while this one checks that you keep your head when topics collide. The API server is down when you start, two tasks write the same admission configuration file, and one fix makes the cluster refuse every new pod until a second fix lands, which is how the real exam feels after the first hour. You get 2 hours for 17 tasks worth 100 points, on two clusters, the OrbStack cluster and the Lima VM.
+Practice exam 4 checks each topic on its own. This exam combines them. The API server starts down, two tasks change the same admission configuration, and one fix makes the cluster refuse every new pod until you apply a second fix. This reflects the pressure of the real exam after its first hour. You have 2 hours for 17 tasks worth 100 points across the OrbStack cluster and the Lima VM.
 
 ## Rules
 
-1. Start fresh, with both resets and the setup on your Mac:
+1. Start with clean clusters. Run both reset commands and setup from your Mac:
 
-   ```console
-   $ ./lab.sh practice reset && ./platform-engineering/practice/cluster/lima.sh reset
+**Command**
+
+```bash
+./lab.sh practice reset && ./platform-engineering/practice/cluster/lima.sh reset
+```
+
+**Result**
+
+```text
    Deleting cluster "practice" ...
    ...
    === 1/6 node image practice-node:v1.37.1
@@ -25,24 +32,34 @@ Practice exam 4 checks that you know each topic, while this one checks that you 
    === 4/4 Cilium 1.20.4
    ...
    cluster ready
-   $ ./lab.sh exam setup 5
+```
+
+**Command**
+
+```bash
+./lab.sh exam setup 5
+```
+
+**Result**
+
+```text
    == setting up task 13: The image policy fails open
    == setting up task 16: Who deleted the Secret?
    ...
    Ready. The clock runs from now: 2 hours. Open platform-engineering/4-security/practice-exam-5.md.
    Score yourself at any time with ./lab.sh exam score 5
-   ```
+```
 
-   In the final test run, the practice cluster reset took 71 seconds, the Lima reset 2 minutes 5 seconds, and the setup 2 minutes 22 seconds. The setup breaks the API server in its last step, so it doesn't wait for any pods to start.
+   In the final test run, the practice cluster reset took 71 seconds, the Lima reset took 2 minutes 5 seconds, and setup took 2 minutes 22 seconds. Setup breaks the API server in its last step, so it does not wait for pods to start.
 
-   On [Proxmox](../practice-cluster.md#the-practice-cluster-on-proxmox-vms), run the same steps in `./lab.sh shell` on `pe-lab`, with `./lab.sh practice cilium reset` in place of the Lima reset. The setup then needs `cks-cp`, `cks-w1` and the Cilium VM `practice-cilium` running together with `pe-lab`, about 17 GB of memory, and task 3 runs on `practice-cilium`.
+   On [Proxmox](../practice-cluster.md#the-practice-cluster-on-proxmox-vms), run the same steps in `./lab.sh shell` on `pe-lab`, replacing the Lima reset with `./lab.sh practice cilium reset`. Setup needs `cks-cp`, `cks-w1`, the Cilium VM `practice-cilium` and `pe-lab` running together, using about 17 GB of memory. Task 3 runs on `practice-cilium`.
 
-2. The clock starts when `setup.sh` ends, because it writes the start time, and `score.sh` prints the minutes since then and says when you went over 120.
-3. Work only on the nodes, through `./lab.sh practice shell`, `./lab.sh practice shell worker` and `./platform-engineering/practice/cluster/lima.sh shell`, or `./lab.sh practice cilium shell` on Proxmox, and use only the documentation the exam allows.
-4. Don't open the solutions while the clock runs, because the score only means something when you worked without them.
-5. Score from your Mac with `./lab.sh exam score 5`, or score single tasks with `./lab.sh exam score 5 3 9`.
+2. The timer starts when `setup.sh` ends; that script records the start time. `score.sh` reports elapsed minutes and tells you if you passed 120 minutes.
+3. Work only on the nodes, using `./lab.sh practice shell`, `./lab.sh practice shell worker` and `./platform-engineering/practice/cluster/lima.sh shell`. On Proxmox, use `./lab.sh practice cilium shell`. Use only the documentation allowed in the exam.
+4. Do not open the solutions while the timer is running. The score is useful only if you worked without them.
+5. Score from your Mac with `./lab.sh exam score 5`. To score selected tasks, run a command such as `./lab.sh exam score 5 3 9`.
 
-Each task names its host, and `kubectl` runs on `practice-control-plane` for the practice cluster and on `cks-lima` for the tasks marked Lima.
+Each task names its host. For practice-cluster tasks, run `kubectl` on `practice-control-plane`; for tasks marked Lima, use `cks-lima`.
 
 ## Tasks
 
@@ -75,29 +92,63 @@ Each task names its host, and `kubectl` runs on `practice-control-plane` for the
 <details>
 <summary>Solution</summary>
 
-```console
-root@practice-control-plane:~# crictl ps -a --name kube-apiserver
+**Command**
+
+```bash
+crictl ps -a --name kube-apiserver
+```
+
+**Result**
+
+```text
 CONTAINER           IMAGE               CREATED             STATE               NAME                ATTEMPT             POD ID              POD                     NAMESPACE
 7d5d0af53edf6       98d6e75e244ec       20 seconds ago      Exited              kube-apiserver      4                   dee2b9a849738       kube-apiserver-practice-control-plane   kube-system
-root@practice-control-plane:~# crictl logs <id of the newest exited container>
+```
+
+**Command**
+
+```bash
+crictl logs <id of the newest exited container>
+```
+
+**Result**
+
+```text
 I1115 20:48:41.870434       1 options.go:261] external host was not specified, using 192.168.117.2
 I1115 20:48:41.872447       1 server.go:151] Version: v1.37.1
 I1115 20:48:41.872476       1 server.go:153] "Golang settings" GOGC="" GOMAXPROCS="" GOTRACEBACK=""
 E1115 20:48:41.880392       1 run.go:72] "command failed" err="open /etc/kubernetes/pki/apiserver.pem: no such file or directory"
 ```
 
-The transcript ran `crictl logs` with the ID of the newest exited container.
+The transcript uses the ID of the newest exited container with `crictl logs`.
 
-The last log line names the file the API server misses, and `ls /etc/kubernetes/pki/` shows `apiserver.key`. Fix that line, wait, and read the newest container's log again, which shows that the API server now starts but fails to reach etcd. Compare its `--etcd-servers` with etcd's own flags, as [module 4.2, task 10](02-hardening-access-to-the-api.md#task-10-repair-etcd) does:
+The last log line names a missing file. `ls /etc/kubernetes/pki/` shows `apiserver.key`. Fix the path, wait, then read the newest container's log. The API server now starts, but cannot reach etcd. Compare its `--etcd-servers` setting with etcd's flags, as in [module 4.2, task 10](02-hardening-access-to-the-api.md#task-10-repair-etcd):
 
-```console
-root@practice-control-plane:~# grep etcd-servers /etc/kubernetes/manifests/kube-apiserver.yaml
+**Command**
+
+```bash
+grep etcd-servers /etc/kubernetes/manifests/kube-apiserver.yaml
+```
+
+**Result**
+
+```text
     - --etcd-servers=https://127.0.0.1:2380
-root@practice-control-plane:~# grep listen-client-urls /etc/kubernetes/manifests/etcd.yaml
+```
+
+**Command**
+
+```bash
+grep listen-client-urls /etc/kubernetes/manifests/etcd.yaml
+```
+
+**Result**
+
+```text
     - --listen-client-urls=https://127.0.0.1:2379,https://192.168.117.2:2379
 ```
 
-Two lines changed: `--tls-private-key-file` points to `apiserver.pem` instead of `apiserver.key`, and `--etcd-servers` names port 2380, etcd's peer port, instead of 2379. Fix both, one restart at a time, and read the log after each. [module 4.2, tasks 9 and 10](02-hardening-access-to-the-api.md#task-9-repair-the-api-server) practise the same hunt.
+Two lines are wrong. `--tls-private-key-file` points to `apiserver.pem` instead of `apiserver.key`. `--etcd-servers` uses port 2380, etcd's peer port, instead of 2379. Fix one line at a time, wait for the restart and read the log after each change. [Module 4.2, tasks 9 and 10](02-hardening-access-to-the-api.md#task-9-repair-the-api-server) use the same repair process.
 
 </details>
 
@@ -115,7 +166,7 @@ Two lines changed: `--tls-private-key-file` points to `apiserver.pem` instead of
 <details>
 <summary>Solution</summary>
 
-Five small policies keep each path readable, which matters when you debug one of them under time: `deny-all`, an ingress rule on `ledger`, egress for `gateway`, egress for `ledger`, and DNS for every pod.
+Use five small policies, one for each path. This makes them easier to check under time pressure: `deny-all`, ingress for `ledger`, egress for `gateway`, egress for `ledger`, and DNS for every pod.
 
 ```yaml
 apiVersion: networking.k8s.io/v1
@@ -131,7 +182,7 @@ spec:
     ports: [{protocol: TCP, port: 80}]
 ```
 
-The `namespaceSelector` and `podSelector` sit in one item, so both must match, because `m2-fake` also runs a pod labelled `app=postgres`, and the check makes sure `ledger` doesn't reach it. `deny-all` blocks ingress too, so `ledger` needs an ingress policy that admits `gateway`:
+Put `namespaceSelector` and `podSelector` in the same list item, so both must match. `m2-fake` also has a pod labelled `app=postgres`, and the check confirms that `ledger` cannot reach it. Because `deny-all` also blocks ingress, add a policy that allows `gateway` to reach `ledger`:
 
 ```yaml
 apiVersion: networking.k8s.io/v1
@@ -145,7 +196,7 @@ spec:
     ports: [{protocol: TCP, port: 80}]
 ```
 
-`postgres` lives in another namespace without policies, so it accepts the connection. The `gateway` egress rule and the DNS rule follow [module 4.1, task 1](01-setting-up-a-secure-cluster.md#task-1-default-deny-and-one-allowed-path).
+`postgres` is in another namespace with no policies, so it accepts the connection. For the `gateway` egress and DNS rules, follow [module 4.1, task 1](01-setting-up-a-secure-cluster.md#task-1-default-deny-and-one-allowed-path).
 
 </details>
 
@@ -174,7 +225,7 @@ spec:
         - {method: POST, path: "/v1/orders/.*"}
 ```
 
-Each item under `http` is one allowed kind of request, and a request passes when any item matches. nginx answers a `POST` to a static file with `405 Not Allowed`, which still counts here, because the policy let the request through, and only Cilium's refusals say `403`.
+Each entry under `http` describes an allowed request. A request passes if any entry matches. nginx returns `405 Not Allowed` for a `POST` to a static file, but that still shows the policy allowed it. Cilium's refusals return `403`.
 
 </details>
 
@@ -187,7 +238,7 @@ Each item under `http` is one allowed kind of request, and a request passes when
 <details>
 <summary>Solution</summary>
 
-Set `authentication.anonymous.enabled: false`, `authorization.mode: Webhook` and `readOnlyPort: 0` in `/var/lib/kubelet/config.yaml`, then run `systemctl restart kubelet`. [module 4.1, task 13](01-setting-up-a-secure-cluster.md#task-13-harden-the-kubelet) explains each setting.
+Set `authentication.anonymous.enabled: false`, `authorization.mode: Webhook` and `readOnlyPort: 0` in `/var/lib/kubelet/config.yaml`, then restart the kubelet with `systemctl restart kubelet`. [Module 4.1, task 13](01-setting-up-a-secure-cluster.md#task-13-harden-the-kubelet) explains the settings.
 
 </details>
 
@@ -204,7 +255,7 @@ Set `authentication.anonymous.enabled: false`, `authorization.mode: Webhook` and
     - --tls-min-version=VersionTLS13
 ```
 
-Test with `echo | openssl s_client -connect 127.0.0.1:6443 -tls1_2 2>/dev/null | grep 'Cipher is'`, which must print `(NONE)`. TLS 1.3 has its own fixed suites, so no `--tls-cipher-suites` is needed, and every client in this cluster, from the kubelet to Calico, speaks TLS 1.3.
+Test with `echo | openssl s_client -connect 127.0.0.1:6443 -tls1_2 2>/dev/null | grep 'Cipher is'`. It must print `(NONE)`. TLS 1.3 has fixed cipher suites, so you do not need `--tls-cipher-suites`. Every client in this cluster, including the kubelet and Calico, supports TLS 1.3.
 
 </details>
 
@@ -218,23 +269,81 @@ Test with `echo | openssl s_client -connect 127.0.0.1:6443 -tls1_2 2>/dev/null |
 <details>
 <summary>Solution</summary>
 
-```console
-root@practice-control-plane:~# for sa in ci docs ops; do echo "$sa $(k auth can-i create pods --subresource=exec -A --as=system:serviceaccount:m2-team:$sa)"; done
+**Command**
+
+```bash
+for sa in ci docs ops; do echo "$sa $(k auth can-i create pods --subresource=exec -A --as=system:serviceaccount:m2-team:$sa)"; done
+```
+
+**Result**
+
+```text
 ci no
 docs yes
 ops no
-root@practice-control-plane:~# echo docs > /root/mock/exec-sa.txt
-root@practice-control-plane:~# k get clusterrolebinding -o wide | grep m2-team/docs
+```
+
+**Command**
+
+```bash
+echo docs > /root/mock/exec-sa.txt
+```
+
+**Result**
+
+```text
+No output.
+```
+
+**Command**
+
+```bash
+k get clusterrolebinding -o wide | grep m2-team/docs
+```
+
+**Result**
+
+```text
 debug-helper                                                            ClusterRole/debug-helper                                                            6m9s                                                                                       m2-team/docs
-root@practice-control-plane:~# k delete clusterrolebinding debug-helper
+```
+
+**Command**
+
+```bash
+k delete clusterrolebinding debug-helper
+```
+
+**Result**
+
+```text
 clusterrolebinding.rbac.authorization.k8s.io "debug-helper" deleted
-root@practice-control-plane:~# k -n m2-team create role restart-web --verb=get,patch --resource=deployments.apps --resource-name=web
+```
+
+**Command**
+
+```bash
+k -n m2-team create role restart-web --verb=get,patch --resource=deployments.apps --resource-name=web
+```
+
+**Result**
+
+```text
 role.rbac.authorization.k8s.io/restart-web created
-root@practice-control-plane:~# k -n m2-team create rolebinding restart-web --role=restart-web --serviceaccount=m2-team:docs
+```
+
+**Command**
+
+```bash
+k -n m2-team create rolebinding restart-web --role=restart-web --serviceaccount=m2-team:docs
+```
+
+**Result**
+
+```text
 rolebinding.rbac.authorization.k8s.io/restart-web created
 ```
 
-`kubectl rollout restart` is a `patch` on the Deployment, which is why `get` and `patch` are enough for the new Role.
+`kubectl rollout restart` patches the Deployment, so the new Role needs only `get` and `patch`.
 
 </details>
 
@@ -247,7 +356,7 @@ rolebinding.rbac.authorization.k8s.io/restart-web created
 <details>
 <summary>Solution</summary>
 
-Set `automountServiceAccountToken: false` in the pod spec, and add a projected volume with a `serviceAccountToken` source (`audience: vault.m2`, `expirationSeconds: 1800`, `path: vault-token`) mounted at `/var/run/secrets/tokens`. [module 4.2, task 7](02-hardening-access-to-the-api.md#task-7-a-bound-token-for-another-audience) shows the full YAML.
+Set `automountServiceAccountToken: false` in the pod spec. Add a projected volume with a `serviceAccountToken` source (`audience: vault.m2`, `expirationSeconds: 1800`, `path: vault-token`) and mount it at `/var/run/secrets/tokens`. See [module 4.2, task 7](02-hardening-access-to-the-api.md#task-7-a-bound-token-for-another-audience) for the full YAML.
 
 </details>
 
@@ -260,12 +369,39 @@ Set `automountServiceAccountToken: false` in the pod spec, and add a projected v
 <details>
 <summary>Solution</summary>
 
-```console
-root@practice-worker:~# ss -tlnp | grep ':5555 '
+**Command**
+
+```bash
+ss -tlnp | grep ':5555 '
+```
+
+**Result**
+
+```text
 LISTEN 0      5                  *:5555             *:*    users:(("nel",pid=106964,fd=5))        
-root@practice-worker:~# systemctl status <pid> | head -1          # node-exporter-lite.service
+```
+
+**Command**
+
+```bash
+systemctl status <pid> | head -1          # node-exporter-lite.service
+```
+
+**Result**
+
+```text
 ● node-exporter-lite.service - Node exporter (lite)
-root@practice-worker:~# systemctl cat node-exporter-lite          # ExecStart=/opt/.cache/nel ... EXEC:/bin/bash
+```
+
+**Command**
+
+```bash
+systemctl cat node-exporter-lite          # ExecStart=/opt/.cache/nel ... EXEC:/bin/bash
+```
+
+**Result**
+
+```text
 # /etc/systemd/system/node-exporter-lite.service
 [Unit]
 Description=Node exporter (lite)
@@ -273,15 +409,47 @@ Description=Node exporter (lite)
 ExecStart=/opt/.cache/nel TCP-LISTEN:5555,fork,reuseaddr EXEC:/bin/bash
 Restart=always
 ...
-root@practice-worker:~# systemctl disable --now node-exporter-lite
-Removed "/etc/systemd/system/multi-user.target.wants/node-exporter-lite.service".
-root@practice-worker:~# rm /etc/systemd/system/node-exporter-lite.service /opt/.cache/nel
-root@practice-worker:~# systemctl daemon-reload
 ```
 
-The transcript ran `systemctl status` with the PID that `ss` printed.
+**Command**
 
-The name copies a real monitoring tool, and the binary hides in a dot folder, so trust what the process does rather than what it is called.
+```bash
+systemctl disable --now node-exporter-lite
+```
+
+**Result**
+
+```text
+Removed "/etc/systemd/system/multi-user.target.wants/node-exporter-lite.service".
+```
+
+**Command**
+
+```bash
+rm /etc/systemd/system/node-exporter-lite.service /opt/.cache/nel
+```
+
+**Result**
+
+```text
+No output.
+```
+
+**Command**
+
+```bash
+systemctl daemon-reload
+```
+
+**Result**
+
+```text
+No output.
+```
+
+The transcript uses the PID reported by `ss` with `systemctl status`.
+
+The process uses the name of a real monitoring tool, but its binary is hidden in a dot folder. Check what it does, not just what it is called.
 
 </details>
 
@@ -294,15 +462,55 @@ The name copies a real monitoring tool, and the binary hides in a dot folder, so
 <details>
 <summary>Solution</summary>
 
-```console
-root@cks-lima:~# cp /root/mock/m2-profile /etc/apparmor.d/m2-readonly-html
-root@cks-lima:~# apparmor_parser -r /etc/apparmor.d/m2-readonly-html
-root@cks-lima:~# aa-status | grep m2-readonly-html
-   m2-readonly-html
-root@cks-lima:~# k -n m2-aa edit deploy web
+**Command**
+
+```bash
+cp /root/mock/m2-profile /etc/apparmor.d/m2-readonly-html
 ```
 
-The transcript leaves out the editor session, which makes the change the YAML below shows.
+**Result**
+
+```text
+No output.
+```
+
+**Command**
+
+```bash
+apparmor_parser -r /etc/apparmor.d/m2-readonly-html
+```
+
+**Result**
+
+```text
+No output.
+```
+
+**Command**
+
+```bash
+aa-status | grep m2-readonly-html
+```
+
+**Result**
+
+```text
+   m2-readonly-html
+```
+
+**Command**
+
+```bash
+k -n m2-aa edit deploy web
+```
+
+**Result**
+
+```text
+No output.
+```
+
+The transcript omits the editor session that applies the YAML change shown below.
 
 ```yaml
       containers:
@@ -313,9 +521,9 @@ The transcript leaves out the editor session, which makes the change the YAML be
             localhostProfile: m2-readonly-html
 ```
 
-The profile name comes from the line `profile m2-readonly-html` inside the file, not from the file's name. Prove it with `k -n m2-aa exec deploy/web -- sh -c 'echo x >> /etc/nginx/nginx.conf'`, which fails with `Permission denied`.
+The profile name is `m2-readonly-html`, from the `profile m2-readonly-html` line in the file. It is not the file name. Check the rule with `k -n m2-aa exec deploy/web -- sh -c 'echo x >> /etc/nginx/nginx.conf'`; it should fail with `Permission denied`.
 
-The first draft of this task's profile denied writes to everything under `/etc/nginx`. In the test run, the pod then crashed at start, because nginx's entrypoint script rewrites `/etc/nginx/conf.d/default.conf`, and its log said `sed: can't create temp file '/etc/nginx/conf.d/default.confXXXXXX': Permission denied`. A profile has to allow what the program itself writes, so check the pod's log after every profile change.
+The first profile draft denied all writes under `/etc/nginx`. The pod then crashed because nginx's entrypoint script rewrites `/etc/nginx/conf.d/default.conf`. Its log showed `sed: can't create temp file '/etc/nginx/conf.d/default.confXXXXXX': Permission denied`. Allow writes the application needs, and check the pod log after each profile change.
 
 </details>
 
@@ -328,15 +536,33 @@ The first draft of this task's profile denied writes to everything under `/etc/n
 <details>
 <summary>Solution</summary>
 
-```console
-root@practice-control-plane:~# echo /registry/secrets/m2-etcd/root-cred > /root/mock/root-cred-key.txt
-root@practice-control-plane:~# etcdctl --endpoints=https://127.0.0.1:2379 --cacert=/etc/kubernetes/pki/etcd/ca.crt \
+**Command**
+
+```bash
+echo /registry/secrets/m2-etcd/root-cred > /root/mock/root-cred-key.txt
+```
+
+**Result**
+
+```text
+No output.
+```
+
+**Command**
+
+```bash
+etcdctl --endpoints=https://127.0.0.1:2379 --cacert=/etc/kubernetes/pki/etcd/ca.crt \
   --cert=/etc/kubernetes/pki/apiserver-etcd-client.crt --key=/etc/kubernetes/pki/apiserver-etcd-client.key \
   get /registry/secrets/m2-etcd/root-cred --print-value-only | tr -cs '[:print:]' '\n' | grep -A1 -x password | tail -1 | tee /root/mock/root-cred.txt
+```
+
+**Result**
+
+```text
 VWVdGs0ADxi6ev1R
 ```
 
-Secrets sit under `/registry/secrets/<namespace>/<name>`, and without encryption the value is protobuf with the plain password inside. `tr` turns every run of unprintable bytes into one line break, so the field name `password` lands on one line and its value on the next, and `tail -1 | tee` writes that value to the file while it shows it. `strings` does the same job where binutils is installed, but `practice-control-plane` lacks it. Search for the exact line `password`, because the object's `managedFields` also contain the text `f:password`, earlier in the value. That this works at all is the reason for [module 4.4, task 2](04-hardening-workloads.md#task-2-encrypt-secrets-at-rest).
+Secrets are stored under `/registry/secrets/<namespace>/<name>`. Without encryption, the value is protobuf data that still contains the plain password. `tr` changes each run of unprintable bytes into a line break. The field name `password` appears on one line and its value on the next. `tail -1 | tee` writes that value to a file and prints it. `strings` can do the same when binutils is installed, but it is not installed on `practice-control-plane`. Search for the exact line `password`: the object's `managedFields` also contain `f:password` earlier in the data. This works only because Secrets are not encrypted, which is why [module 4.4, task 2](04-hardening-workloads.md#task-2-encrypt-secrets-at-rest) matters.
 
 </details>
 
@@ -349,7 +575,7 @@ Secrets sit under `/registry/secrets/<namespace>/<name>`, and without encryption
 <details>
 <summary>Solution</summary>
 
-The file already configures ImagePolicyWebhook for task 13, and one `AdmissionConfiguration` holds every plugin, so add PodSecurity as a second item of its `plugins` list, the way [module 4.4, task 7](04-hardening-workloads.md#task-7-cluster-wide-pod-security-defaults-with-exemptions) writes it:
+The file already configures ImagePolicyWebhook for task 13. One `AdmissionConfiguration` can hold settings for every plugin, so add PodSecurity as a second item in its `plugins` list. See [module 4.4, task 7](04-hardening-workloads.md#task-7-cluster-wide-pod-security-defaults-with-exemptions) for the format:
 
 ```yaml
 - name: PodSecurity
@@ -360,7 +586,7 @@ The file already configures ImagePolicyWebhook for task 13, and one `AdmissionCo
     exemptions: {usernames: [], runtimeClasses: [], namespaces: [kube-system, m2-agents]}
 ```
 
-Then restart the API server by moving its manifest out and back. The flag `--admission-control-config-file` takes one file, which is why every plugin's configuration shares it.
+Restart the API server by moving its manifest out and back. The `--admission-control-config-file` flag accepts one file, so all plugin settings must be in it.
 
 </details>
 
@@ -373,7 +599,7 @@ Then restart the API server by moving its manifest out and back. The flag `--adm
 <details>
 <summary>Solution</summary>
 
-Use the `jsonpath` from [module 4.4, task 8](04-hardening-workloads.md#task-8-pods-that-reach-into-the-node), and add `{.spec.hostIPC}`. `shell` shares IPC, `backup` mounts `/etc`, and `sidecar-priv` hides a privileged container in second place, so only `app` stays.
+Use the `jsonpath` from [module 4.4, task 8](04-hardening-workloads.md#task-8-pods-that-reach-into-the-node) and add `{.spec.hostIPC}`. `shell` shares IPC, `backup` mounts `/etc`, and `sidecar-priv` has a second privileged container. Only `app` should remain.
 
 </details>
 
@@ -386,7 +612,7 @@ Use the `jsonpath` from [module 4.4, task 8](04-hardening-workloads.md#task-8-po
 <details>
 <summary>Solution</summary>
 
-The setup left `defaultAllow: true` in `/etc/kubernetes/admission/config.yaml` and stopped and disabled the service. Set `defaultAllow: false`, run `systemctl enable --now image-policy`, and restart the API server, in the order [module 4.5, task 7](05-supply-chain-security.md#task-7-the-back-end-is-down-and-nobody-noticed) explains. Do this one early, because once `defaultAllow` is false and the back end is down, every pod that another task creates fails.
+The setup left `defaultAllow: true` in `/etc/kubernetes/admission/config.yaml` and stopped and disabled the service. Set `defaultAllow: false`, run `systemctl enable --now image-policy`, then restart the API server. Follow the order in [module 4.5, task 7](05-supply-chain-security.md#task-7-the-back-end-is-down-and-nobody-noticed). Do this task early: with `defaultAllow: false` and the back end still down, other tasks cannot create pods.
 
 </details>
 
@@ -399,15 +625,32 @@ The setup left `defaultAllow: true` in `/etc/kubernetes/admission/config.yaml` a
 <details>
 <summary>Solution</summary>
 
-```console
-root@practice-control-plane:~# k -n m2-pin get pod -l app=worker -o jsonpath='{.items[0].status.containerStatuses[0].imageID}'; echo
+**Command**
+
+```bash
+k -n m2-pin get pod -l app=worker -o jsonpath='{.items[0].status.containerStatuses[0].imageID}'; echo
+```
+
+**Result**
+
+```text
 docker.io/library/busybox@sha256:73aaf090f3d85aa34ee199857f03fa3a95c8ede2ffd4cc2cdb5b94e566b11662
-root@practice-control-plane:~# k -n m2-pin set image deploy/worker busybox=busybox@sha256:<digest>
+```
+
+**Command**
+
+```bash
+k -n m2-pin set image deploy/worker busybox=busybox@sha256:<digest>
+```
+
+**Result**
+
+```text
 Warning: would violate PodSecurity "restricted:latest": allowPrivilegeEscalation != false (container "busybox" must set securityContext.allowPrivilegeEscalation=false), unrestricted capabilities (container "busybox" must set securityContext.capabilities.drop=["ALL"]), runAsNonRoot != true (pod or container "busybox" must set securityContext.runAsNonRoot=true), seccompProfile (pod or container "busybox" must set securityContext.seccompProfile.type to "RuntimeDefault" or "Localhost")
 deployment.apps/worker image updated
 ```
 
-The transcript ran the second command with the digest that the first command printed.
+The transcript uses the digest printed by the first command in the second command.
 
 </details>
 
@@ -421,10 +664,17 @@ The transcript ran the second command with the digest that the first command pri
 <details>
 <summary>Solution</summary>
 
-The rules file follows [module 4.6, task 7](06-runtime-security-and-auditing.md#task-7-a-falco-rule-with-a-list-and-a-macro). Once Falco has reloaded it, search the journal for the new alert:
+Use the rules file from [module 4.6, task 7](06-runtime-security-and-auditing.md#task-7-a-falco-rule-with-a-list-and-a-macro). After Falco reloads it, search the journal for the new alert:
 
-```console
-root@practice-worker:~# journalctl -u falco-modern-bpf --since -2min | grep 'Critical pkg (ns=m2-run'
+**Command**
+
+```bash
+journalctl -u falco-modern-bpf --since -2min | grep 'Critical pkg (ns=m2-run'
+```
+
+**Result**
+
+```text
 Nov 15 20:53:01 practice-worker falco[100721]: 20:53:01.700568680: Critical pkg (ns=m2-run pod=updater-564c95db65-s8km4 cmd=apk info) container_id=2ca2f179f12d container_name=nginx container_image_repository=docker.io/library/nginx container_image_tag=1.27-alpine k8s_pod_name=updater-564c95db65-s8km4 k8s_ns_name=m2-run
 Nov 15 20:53:11 practice-worker falco[100721]: 20:53:11.716044499: Critical pkg (ns=m2-run pod=updater-564c95db65-s8km4 cmd=apk info) container_id=2ca2f179f12d container_name=nginx container_image_repository=docker.io/library/nginx container_image_tag=1.27-alpine k8s_pod_name=updater-564c95db65-s8km4 k8s_ns_name=m2-run
 Nov 15 20:53:21 practice-worker falco[100721]: 20:53:21.727186484: Critical pkg (ns=m2-run pod=updater-564c95db65-s8km4 cmd=apk info) container_id=2ca2f179f12d container_name=nginx container_image_repository=docker.io/library/nginx container_image_tag=1.27-alpine k8s_pod_name=updater-564c95db65-s8km4 k8s_ns_name=m2-run
@@ -433,11 +683,29 @@ Nov 15 20:53:41 practice-worker falco[100721]: 20:53:41.755952372: Critical pkg 
 Nov 15 20:53:51 practice-worker falco[100721]: 20:53:51.763119148: Critical pkg (ns=m2-run pod=updater-564c95db65-s8km4 cmd=apk info) container_id=2ca2f179f12d container_name=nginx container_image_repository=docker.io/library/nginx container_image_tag=1.27-alpine k8s_pod_name=updater-564c95db65-s8km4 k8s_ns_name=m2-run
 ```
 
-Ignore the lines with `cmd=apk --version` if you tested your rule by hand. The pod name starts with its Deployment's name, and `k -n m2-run get pod <pod> --show-labels` confirms it:
+If you tested the rule manually, ignore lines with `cmd=apk --version`. The pod name begins with its Deployment's name. Confirm it with `k -n m2-run get pod <pod> --show-labels`:
 
-```console
-root@practice-control-plane:~# echo updater > /root/mock/pkg-deploy.txt
-root@practice-control-plane:~# k -n m2-run scale deploy updater --replicas=0
+**Command**
+
+```bash
+echo updater > /root/mock/pkg-deploy.txt
+```
+
+**Result**
+
+```text
+No output.
+```
+
+**Command**
+
+```bash
+k -n m2-run scale deploy updater --replicas=0
+```
+
+**Result**
+
+```text
 deployment.apps/updater scaled
 ```
 
@@ -452,15 +720,43 @@ deployment.apps/updater scaled
 <details>
 <summary>Solution</summary>
 
-```console
-root@practice-control-plane:~# grep '"verb":"delete"' /var/log/kubernetes/audit/audit.log | grep '"name":"api-keys"' | grep ResponseComplete | grep -o '"username":"[^"]*"'
+**Command**
+
+```bash
+grep '"verb":"delete"' /var/log/kubernetes/audit/audit.log | grep '"name":"api-keys"' | grep ResponseComplete | grep -o '"username":"[^"]*"'
+```
+
+**Result**
+
+```text
 "username":"erin"
-root@practice-control-plane:~# echo erin > /root/mock/deleter.txt
-root@practice-control-plane:~# k -n m2-audit delete rolebinding erin
+```
+
+**Command**
+
+```bash
+echo erin > /root/mock/deleter.txt
+```
+
+**Result**
+
+```text
+No output.
+```
+
+**Command**
+
+```bash
+k -n m2-audit delete rolebinding erin
+```
+
+**Result**
+
+```text
 rolebinding.rbac.authorization.k8s.io "erin" deleted from m2-audit namespace
 ```
 
-`frank` deleted a Secret too, `tls-old`, and `dave` read `api-keys` before it went, but the question names one object, so only one user is the answer.
+`frank` also deleted the `tls-old` Secret, and `dave` read `api-keys` before it was deleted. The task asks about one object, so only one user is the answer.
 
 </details>
 
@@ -473,14 +769,14 @@ rolebinding.rbac.authorization.k8s.io "erin" deleted from m2-audit namespace
 <details>
 <summary>Solution</summary>
 
-Set `readOnlyRootFilesystem: true`, `allowPrivilegeEscalation: false` and `seccompProfile: {type: RuntimeDefault}` in the container's `securityContext`, and add `emptyDir` volumes at `/var/cache/nginx`, `/run` and `/tmp`, as in [module 4.6, task 3](06-runtime-security-and-auditing.md#task-3-make-a-container-immutable).
+Set `readOnlyRootFilesystem: true`, `allowPrivilegeEscalation: false` and `seccompProfile: {type: RuntimeDefault}` in the container's `securityContext`. Add `emptyDir` volumes at `/var/cache/nginx`, `/run` and `/tmp`, as in [module 4.6, task 3](06-runtime-security-and-auditing.md#task-3-make-a-container-immutable).
 
 </details>
 
 ## Scoring
 
-`score.sh` runs two to six checks per task, splits the task's points evenly over them, rounded down, and gives points only when a task's first check passes.
+`score.sh` runs two to six checks for each task. It divides the task's points evenly among them, rounds down, and awards points only if the task's first check passes.
 
-In the final test run, on clusters fresh from both resets and `setup.sh`, the score was `TOTAL: 0 of 100 points (0%).` with `TIME: 2 minutes since setup, 118 minutes left.` After `./lab.sh exam solve 5`, which applies every solution above in its order (1, 13, 11, 5, then the rest) in 3 minutes 43 seconds, it was `TOTAL: 100 of 100 points (100%).`
+In the final test run, both clusters were reset before `setup.sh`. The initial score was `TOTAL: 0 of 100 points (0%).` and `TIME: 2 minutes since setup, 118 minutes left.` `./lab.sh exam solve 5` applied the solutions in order (1, 13, 11, 5, then the rest) and took 3 minutes 43 seconds. The final score was `TOTAL: 100 of 100 points (100%).`
 
-Earlier test runs found three faults in the scoring, and each changed the checks. A check that asks "is it gone?" passed while the API server was down, so it now also asks something that must succeed. Right after the API server restarts for task 5, Calico needed longer than 30 seconds to apply new policies, so the reachability checks of task 2 retry for up to 3 minutes while the API server answers. `wget` also exits with an error on a `403`, which the scorer read as a failed check until it looked at the output instead. While the API server is down, `score.sh` takes a few minutes, because the network checks retry before they give up.
+Earlier tests found three scoring problems, so the checks were updated. A check asking "is it gone?" could pass while the API server was down; it now also checks something that must succeed. After the API server restarted for task 5, Calico took more than 30 seconds to apply policies. Task 2's connection checks now retry for up to 3 minutes while the API server responds. `wget` exits with an error on `403`, which the scorer first treated as a failed check. It now checks the output instead. While the API server is down, `score.sh` may take a few minutes because network checks retry before failing.

@@ -4,11 +4,11 @@
 
 **Before this module:** [module 4.5](05-supply-chain-security.md), and the practice cluster fresh from `./lab.sh practice reset`.
 
-The other security modules try to keep attackers out, while this one assumes somebody got in anyway. Three questions then matter: what did they do through the API, what are they doing inside the container right now, and how much damage does the container let them do. Audit logs answer the first, Falco the second, and immutable root file systems, seccomp and AppArmor limit the third. This module has 11 tasks here and two in module 4.7, and takes about 2 hours.
+The earlier modules focus on keeping attackers out. This module asks what to do if someone gets in. Three questions matter: what did they do through the API, what are they doing inside a container now, and how much damage can the container allow? Audit logs answer the first question, Falco helps answer the second, and read-only filesystems, seccomp and AppArmor limit the third. This module has 11 tasks here and two in module 4.7. Allow about 2 hours.
 
 ## The module in one table
 
-Each task answers one of those three questions, and one task joins the answers into a single story:
+The tasks answer these questions. One task combines the evidence into a timeline:
 
 | Question | Tool | Task |
 |---|---|---|
@@ -19,18 +19,18 @@ Each task answers one of those three questions, and one task joins the answers i
 
 ## Concept: syscalls, the kernel boundary
 
-Everything a container does that matters passes one border, the line between the process and the kernel. A **system call**, or syscall, is a request from a program to the kernel: opening a file is `openat`, starting a program is `execve`, opening a connection is `connect`, and changing a file's mode is `chmod`. A process has no other way to touch files, the network or other processes. The course's [module 3.21](../3-istio/21-ebpf-and-cilium.md#concept-kernel-space-and-user-space) explains this line between user space and kernel space.
+Every important action by a container crosses the boundary between its process and the kernel. A **system call**, or syscall, is a request from a program to the kernel. For example, `openat` opens a file, `execve` starts a program, `connect` opens a network connection and `chmod` changes file permissions. Programs use system calls to access files, the network and other processes. [Module 3.21](../3-istio/21-ebpf-and-cilium.md#concept-kernel-space-and-user-space) explains the boundary between user space and kernel space.
 
-That border is the best place to defend, for two reasons:
+This boundary is a useful place to apply security controls:
 
 1. Every action passes it, so a check there misses nothing, whatever language or tool the attacker uses.
 2. Attackers need syscalls too, because an exploit that breaks out of a container calls the kernel, a cryptominer opens connections, and a shell starts with `execve`.
 
-Three tools in this module work at the border, each in its own way, and the diagram follows one `open()` call through them:
+Three tools in this module check actions at this boundary. The diagram follows one `open()` call through them:
 
 ![One system call passes seccomp, then AppArmor, then reaches the kernel; Falco gets a copy and writes an alert](../../docs/diagrams/chapters/cks-runtime-layers.svg)
 
-The call passes five steps:
+The call passes through these five steps:
 
 1. The container's process makes the call.
 2. **seccomp** checks the syscall's number against a filter and blocks the ones the profile forbids. It knows nothing about files or paths.
@@ -38,7 +38,7 @@ The call passes five steps:
 4. The kernel does the work, and Falco's probe gets a copy of the event.
 5. Falco matches a rule and writes an alert. It blocks nothing.
 
-gVisor, from [module 4.4](04-hardening-workloads.md#concept-sandboxes-a-second-kernel), sits in a different place, because it answers the syscall itself before the host kernel ever sees it. The four tools layer like this:
+gVisor, covered in [module 4.4](04-hardening-workloads.md#concept-sandboxes-a-second-kernel), works differently: it handles the syscall before the host kernel sees it. The tools protect different parts of the path:
 
 | Tool | Decides by | Action | Stops |
 |---|---|---|---|
@@ -47,13 +47,13 @@ gVisor, from [module 4.4](04-hardening-workloads.md#concept-sandboxes-a-second-k
 | gVisor | everything, by answering it in user space | replace the kernel | kernel bugs from reaching the host |
 | Falco | any field of the event | alert only | nothing, but it tells you |
 
-**Prevention** blocks an action before it happens, while **detection** notices an action and reports it. Prevention needs you to know in advance what to forbid, and a wrong rule breaks the app. Detection tolerates surprises, but by the time it reports, the action has already happened. A good setup uses both, with prevention for the things you know an app never does and detection for the rest.
+**Prevention** blocks an action before it happens. **Detection** reports an action after it occurs. Prevention depends on knowing what an app should not do; a wrong rule can break the app. Detection can report unexpected actions, but cannot undo them. A good setup uses prevention for known risks and detection for the rest.
 
 ## Concept: seccomp, a filter on syscalls
 
-A typical web server needs a few dozen of the kernel's more than 300 syscalls, and the rest are attack surface, because each one is kernel code that a bug might hide in. **seccomp** (secure computing mode) is a kernel feature that attaches a filter to a process, and the kernel runs that filter on every syscall the process makes, before the syscall does anything.
+A typical web server needs only a few dozen of Linux's more than 300 system calls. Every other syscall is extra code the process might reach. **seccomp** (secure computing mode) attaches a filter to a process. The kernel checks each syscall against that filter before running it.
 
-A seccomp profile is a JSON file with a default action and a list of syscalls that get their own action:
+A seccomp profile is a JSON file. It sets a default action and can give specific syscalls their own actions:
 
 | Action | Effect |
 |---|---|
@@ -62,21 +62,21 @@ A seccomp profile is a JSON file with a default action and a list of syscalls th
 | `SCMP_ACT_KILL_PROCESS` | the kernel kills the process |
 | `SCMP_ACT_LOG` | the syscall runs, and the kernel logs it. Handy for learning what an app needs |
 
-A pod picks a profile in `securityContext.seccompProfile`, with one of three types:
+A pod selects a profile in `securityContext.seccompProfile`, using one of three types:
 
 1. `RuntimeDefault` uses containerd's built-in profile, an allow list that leaves out dangerous syscalls such as `mount`, `reboot` and `kexec_load`. The `restricted` Pod Security level asks for it.
 2. `Localhost` loads a profile from a file on the node, below the kubelet's seccomp folder `/var/lib/kubelet/seccomp/`. The pod names the path below that folder in `localhostProfile`.
 3. `Unconfined` means no filter at all.
 
-Without a setting, a pod runs `Unconfined`, unless the kubelet's `seccompDefault: true` makes `RuntimeDefault` the default.
+Without a profile, a pod uses `Unconfined`, unless the kubelet sets `seccompDefault: true` to use `RuntimeDefault`.
 
-**What this stops.** A seccomp profile stops a compromised process from reaching kernel code it never needed, which removes whole classes of container escapes before anybody finds the bug.
+**What this stops.** seccomp can block a compromised process from using kernel features it does not need. This can prevent classes of container escapes before a kernel bug is found.
 
-**Exam traps.** The profile file must exist on the node that runs the pod. With a wrong path, the pod hangs in `CreateContainerError`, and the test run's message named the full path it tried: `cannot load seccomp profile "/var/lib/kubelet/seccomp/profiles/missing.json"`. In task 4 the profile blocked `chmod`, so the container printed `chmod: /tmp/f: Operation not permitted` while writing the file still worked.
+**Exam traps.** The profile file must exist on the node where the pod runs. If the path is wrong, the pod stays in `CreateContainerError`. The test error showed the path it tried: `cannot load seccomp profile "/var/lib/kubelet/seccomp/profiles/missing.json"`. In task 4, the profile blocked `chmod`. The container printed `chmod: /tmp/f: Operation not permitted`, but could still write the file.
 
 ## Concept: AppArmor, a filter on paths
 
-seccomp sees only syscall numbers, so it says "no `openat` at all" or "`openat` is fine", but never "`openat` is fine except on `/etc/shadow`". **AppArmor** fills that gap. It is a Linux security module, a hook inside the kernel that checks each access against a **profile**, which is a text file of rules about paths, capabilities and network access:
+seccomp checks syscall numbers. It can allow or deny `openat`, but cannot allow it for most files and deny it for `/etc/shadow`. **AppArmor** can make that distinction. It is a Linux security module that checks accesses against a **profile**, a text file with rules for paths, capabilities and network access:
 
 ```text
 profile cks-deny-write flags=(attach_disconnected) {
@@ -86,50 +86,90 @@ profile cks-deny-write flags=(attach_disconnected) {
 }
 ```
 
-That profile, from [module 4.7, task 6](07-kernel-and-host-security.md#task-6-an-apparmor-profile), pulls in the basic rules every program needs, allows file access in general, and denies every write. A profile runs in one of two modes:
+The profile from [module 4.7, task 6](07-kernel-and-host-security.md#task-6-an-apparmor-profile) includes basic rules programs need, allows file access generally and denies writes. AppArmor profiles have two modes:
 
 1. **Enforce** blocks what the rules deny and logs it.
 2. **Complain** blocks nothing and only logs what enforce mode would block, which teams use to learn what an app does before they enforce.
 
-A profile works only once it is loaded into the kernel of the node that runs the pod, and the sequence on the node is always the same:
+The profile must be loaded into the kernel on the node that runs the pod. Load and check it on that node:
 
-```console
-root@cks-lima:~# apparmor_parser -Q /root/cks/cks-deny-write            # parse only: finds syntax errors, loads nothing
-root@cks-lima:~# cp /root/cks/cks-deny-write /etc/apparmor.d/           # the boot-time folder, so it survives a reboot
-root@cks-lima:~# apparmor_parser -r /etc/apparmor.d/cks-deny-write      # load it, or replace an older version
-root@cks-lima:~# aa-status | grep cks-deny-write                        # listed under "profiles are in enforce mode"
+**Command**
+
+```bash
+apparmor_parser -Q /root/cks/cks-deny-write            # parse only: finds syntax errors, loads nothing
+```
+
+**Result**
+
+```text
+No output.
+```
+
+**Command**
+
+```bash
+cp /root/cks/cks-deny-write /etc/apparmor.d/           # the boot-time folder, so it survives a reboot
+```
+
+**Result**
+
+```text
+No output.
+```
+
+**Command**
+
+```bash
+apparmor_parser -r /etc/apparmor.d/cks-deny-write      # load it, or replace an older version
+```
+
+**Result**
+
+```text
+No output.
+```
+
+**Command**
+
+```bash
+aa-status | grep cks-deny-write                        # listed under "profiles are in enforce mode"
+```
+
+**Result**
+
+```text
    cks-deny-write
 ```
 
-A pod asks for a profile with `securityContext.appArmorProfile`, whose `type` is `RuntimeDefault` (the container runtime's default profile), `Localhost` (a profile loaded on the node, named in `localhostProfile`) or `Unconfined`. Before Kubernetes 1.30, an annotation did this job, and the exam still shows old tasks with it, but write the field.
+A pod selects a profile with `securityContext.appArmorProfile`. Its `type` can be `RuntimeDefault` (the runtime's default), `Localhost` (a profile loaded on the node and named in `localhostProfile`) or `Unconfined`. Before Kubernetes 1.30, an annotation selected the profile. Some exam tasks still show that older form, but use the field in new manifests.
 
-**What this stops.** An AppArmor profile stops a compromised process from writing where it shouldn't, reading keys it never needed, or using capabilities the profile denies, even when it runs as root inside the container.
+**What this stops.** AppArmor can stop a compromised process from writing to protected paths, reading keys it does not need or using denied capabilities, even when it runs as root inside the container.
 
-**Exam traps.** The name in `localhostProfile` is the name after `profile` in the file, not the file name. When the pod names a profile the node hasn't loaded, the kubelet refuses to create the container, and in the test run the pod sat in `CreateContainerError` with `apparmor profile not found cks-nginx`. A Deployment's pods land on any node, so every node needs the profile. The OrbStack machines have no AppArmor, because their kernel lacks it, and there the kubelet refuses every AppArmor pod with `Cannot enforce AppArmor: AppArmor is not enabled on the host`, which is why the AppArmor tasks run on the Lima VM.
+**Exam traps.** `localhostProfile` must use the profile name after `profile` in the file, not the file name. If the node has not loaded that profile, the kubelet cannot create the container. In the test run, the pod showed `CreateContainerError` with `apparmor profile not found cks-nginx`. A Deployment may place pods on any node, so every eligible node needs the profile. The OrbStack kernel does not have AppArmor, so the kubelet there refuses AppArmor pods with `Cannot enforce AppArmor: AppArmor is not enabled on the host`. That is why these tasks run on the Lima VM.
 
 ## Concept: immutable containers
 
-A container image is the whole truth about what should run, yet by default the container's root file system is writable. An attacker who gets a shell downloads tools into `/usr/bin`, changes a config file or replaces a binary, and the change lives as long as the container.
+The image describes what should run, but a container's root filesystem is writable by default. An attacker with a shell can add tools under `/usr/bin`, change configuration or replace a binary. Those changes last as long as the container.
 
-An **immutable** container never changes after it starts. `readOnlyRootFilesystem: true` makes the container's root file system read-only, so there is nowhere to drop a tool or change a file. Most programs still need a few writable folders for caches, sockets and temporary files, and each gets an `emptyDir` volume, a scratch folder that lives as long as the pod. Change then happens only by building and deploying a new image, which leaves a record.
+An **immutable** container does not change after it starts. Setting `readOnlyRootFilesystem: true` prevents writes to its root filesystem, so an attacker cannot add tools or change files there. Most programs still need writable folders for caches, sockets and temporary files. Give those folders an `emptyDir` volume, a scratch area that lasts as long as the pod. To change the application, build and deploy a new image, leaving a record of the change.
 
-**What this stops.** A read-only root stops an attacker from installing tools, planting a backdoor in a binary or changing configuration at run time. It also makes every change visible, because any write outside the `emptyDir` folders fails.
+**What this stops.** A read-only root filesystem prevents an attacker from installing tools, replacing binaries or changing configuration at runtime. Writes outside the `emptyDir` folders fail, making attempted changes visible.
 
-**Exam traps.** nginx needs three writable folders, `/var/cache/nginx`, `/run` and `/tmp`, and without them the test run's pod went into `CrashLoopBackOff` with `mkdir() "/var/cache/nginx/client_temp" failed (30: Read-only file system)`. A pod is immutable only when every container says `readOnlyRootFilesystem: true` and none is `privileged`, because a privileged container remounts any file system it likes, so its read-only root protects nothing. Task 13 finds both cases.
+**Exam traps.** nginx needs writable folders at `/var/cache/nginx`, `/run` and `/tmp`. Without them, the test pod entered `CrashLoopBackOff` with `mkdir() "/var/cache/nginx/client_temp" failed (30: Read-only file system)`. Every container must set `readOnlyRootFilesystem: true`, and none may be privileged. A privileged container can remount filesystems, defeating the read-only setting. Task 13 checks both conditions.
 
 ## Concept: audit logs, the API's flight recorder
 
-The API server handles every change to the cluster, so it is the one place that sees who did what, and without a record an investigation after an incident has nothing to read. An **audit log** is that record, and kubeadm leaves it off.
+Every change to cluster state goes through the API server, so it can record who did what. Without that record, an incident investigation has little evidence to use. An **audit log** stores this activity, but kubeadm leaves it disabled.
 
 ![A request produces events at each stage inside the API server, the audit policy picks a level with the first rule that matches, and a backend writes the events to a log file or a webhook](../../docs/diagrams/chapters/cks-audit-pipeline.svg)
 
-An event goes through three steps on its way into the log:
+An audit event passes through three steps before it reaches a log:
 
 1. A request arrives, and the API server produces an event at each **stage** of its life.
 2. The **audit policy** finds the first rule that matches the request and takes its level. Level `None` drops the event.
 3. A **backend** writes the event: the log backend to a file, the webhook backend to an outside service.
 
-The stages are `RequestReceived` (as soon as the request arrives), `ResponseStarted` (only for long-running requests such as a watch), `ResponseComplete` (when the answer is sent) and `Panic` (when the API server crashes on the request). `omitStages` in the policy drops stages you don't need, most often `RequestReceived`.
+The stages are `RequestReceived` (when the request arrives), `ResponseStarted` (for long requests such as a watch), `ResponseComplete` (when the response is sent) and `Panic` (if the API server crashes while handling the request). Use `omitStages` to drop stages you do not need, often `RequestReceived`.
 
 Each rule sets a level, and the level decides how much of the request the log keeps:
 
@@ -140,17 +180,17 @@ Each rule sets a level, and the level decides how much of the request the log ke
 | `Request` | metadata plus the object the client sent |
 | `RequestResponse` | metadata plus both the request and the response bodies |
 
-A rule matches on more than the resource, because it also takes `users`, `userGroups`, `verbs`, `namespaces` and `nonResourceURLs`, and all the fields in one rule must match. A single policy therefore logs everything a suspicious user does at `RequestResponse`, drops the noisy `system:kube-proxy` watches with `None`, and logs pod creations at `Request`. Order still decides, so a rule for Secrets at `Metadata` above the rule for that user keeps the user's Secret reads free of bodies.
+A rule can match `users`, `userGroups`, `verbs`, `namespaces` and `nonResourceURLs`, as well as resources. Every field in the rule must match. One policy can log a suspicious user's actions at `RequestResponse`, drop noisy `system:kube-proxy` watches with `None`, and log pod creation at `Request`. Rule order matters: put a Secret rule at `Metadata` above a rule for that user to avoid logging Secret bodies.
 
-The log backend writes one JSON object per line, and four flags control it: the policy file, the log path, and how many days, files and megabytes to keep. Both the policy and the log folder live on the node, so the API server pod needs two `hostPath` volumes, and the log one must be writable.
+The log backend writes one JSON object per line. Flags set the policy file, log path and retention limits for days, files and megabytes. The policy and log folder are on the node, so the API server pod needs two `hostPath` volumes. The log volume must be writable.
 
-**What this stops.** An audit log blocks nothing, but it stops an attacker's API activity from going unseen, and it turns "somebody deleted the namespace" into a user name, a time and a source address.
+**What this stops.** Audit logs do not block actions. They help keep API activity from going unseen and can show who deleted a namespace, when it happened and the source address.
 
-**Exam traps.** Two habits keep the log useful. Put Secrets, ConfigMaps and TokenReviews at `Metadata` and near the top, because a body at `Request` or above would copy every password into a log file. End with a catch-all rule, usually `- level: None` or `- level: Metadata`, so you decide what happens to everything else instead of leaving it to chance. The API server reads the policy only at start, and in task 11 the restart took 42 seconds.
+**Exam traps.** Two habits help keep audit logs useful and safe. Put Secrets, ConfigMaps and TokenReviews near the top at `Metadata`, because `Request` or higher would copy their bodies, including passwords, into the log. End with a catch-all rule, usually `- level: None` or `- level: Metadata`, to define what happens to other requests. The API server reads the policy at startup. In task 11, restarting it took 42 seconds.
 
 ### Reading an audit log
 
-Every line is one event, and each request produces up to four, so count only the `ResponseComplete` lines, or each request counts twice. A few fields answer most questions:
+Each line is one event. A request can produce up to four events, so count only `ResponseComplete` events if you want to count requests. These fields answer common questions:
 
 | Question | Field |
 |---|---|
@@ -160,21 +200,21 @@ Every line is one event, and each request produces up to four, so count only the
 | with which tool | `userAgent` |
 | did it work | `responseStatus.code` |
 
-`grep` finds the candidate lines and `python3 -m json.tool` makes one of them readable. A list request has no `objectRef.name`, which tells it apart from a `get`.
+Use `grep` to find candidate lines and `python3 -m json.tool` to read one event. A `list` request has no `objectRef.name`, unlike a `get`.
 
 ## Concept: Falco, a camera on the kernel
 
-seccomp and AppArmor block what you predicted, but attackers do things nobody predicted. **Falco** is a CNCF runtime security tool that watches every syscall on the node and reports the ones that match its rules. It works like a security camera, which records and raises the alarm but locks no door.
+seccomp and AppArmor block actions you expected, but attackers may do something else. **Falco** is a CNCF runtime-security tool that watches syscalls on the node and reports events that match its rules. Like a security camera, it records and raises an alarm but does not lock a door.
 
 ![A container's syscall reaches the kernel, Falco's eBPF probe copies the event to user space, the rule engine matches it, and the output writes an alert line for you to read](../../docs/diagrams/chapters/cks-falco-path.svg)
 
-An alert takes five steps from the syscall to the line you read:
+An alert follows five steps from the syscall to the message you read:
 
 1. A process in a container makes a syscall, for example `execve` for `bash`.
-2. Falco's **driver** in the kernel sees it. The driver is the part that collects events: the modern eBPF probe on the practice cluster, or an older eBPF probe or kernel module elsewhere.
+2. Falco's **driver** in the kernel sees it. The driver collects events. The practice cluster uses a modern eBPF probe; other systems may use an older eBPF probe or a kernel module.
 3. The driver copies the event into a buffer that Falco reads in user space. Falco adds context: the process tree, the container, the pod and its namespace.
 4. The rule engine compares the event with every rule.
-5. A match produces an alert line, sent to the configured **outputs**: standard output, a file, syslog, a program or HTTP. Falcosidekick, a companion service, forwards alerts to chat, SIEMs and more.
+5. A matching rule creates an alert line and sends it to configured **outputs**, such as standard output, a file, syslog, a program or HTTP. Falcosidekick is a companion service that can forward alerts to chat, SIEMs and other systems.
 
 Falco runs its rules after the syscall happened, in user space, so it never slows the syscall down and never stops it.
 
@@ -190,17 +230,17 @@ A rule has a condition, an output and a priority:
   priority: WARNING
 ```
 
-`spawned_process` and `container` are **macros**, named conditions from Falco's default rules, and the `%` fields fill the output with details of the event. The **priority** is one of `EMERGENCY`, `ALERT`, `CRITICAL`, `ERROR`, `WARNING`, `NOTICE`, `INFORMATIONAL` and `DEBUG`, and Falco's `priority` setting drops alerts below a chosen level.
+`spawned_process` and `container` are **macros**: named conditions from Falco's default rules. The `%` fields add event details to the alert. Each rule also has a **priority**: `EMERGENCY`, `ALERT`, `CRITICAL`, `ERROR`, `WARNING`, `NOTICE`, `INFORMATIONAL` or `DEBUG`. Falco's `priority` setting drops alerts below the level you choose.
 
-A rules file holds three kinds of items, and the exam uses all three:
+A Falco rules file can contain three kinds of items:
 
 1. A **list** names a set of values: `- list: cks_pkg_mgrs` with `items: [apk, apt, dpkg]`.
 2. A **macro** names a piece of condition: `- macro: cks_in_pod` with `condition: (container and k8s.ns.name exists)`.
 3. A **rule** uses both: `condition: spawned_process and cks_in_pod and proc.name in (cks_pkg_mgrs)`.
 
-Lists and macros keep long conditions readable, and a change to a list reaches every rule that uses it.
+Lists and macros make long conditions easier to read. A list change affects every rule that uses it.
 
-Falco loads `/etc/falco/falco_rules.yaml`, then `falco_rules.local.yaml`, then every file in `/etc/falco/rules.d/`, and it watches those files and reloads by itself when one changes. Never edit `/etc/falco/falco_rules.yaml`, because a package upgrade overwrites it and `dpkg -V falco` shows that you touched it. Change a default rule from a file in `rules.d/` instead, with an `override` block:
+Falco loads `/etc/falco/falco_rules.yaml`, then `falco_rules.local.yaml`, then each file in `/etc/falco/rules.d/`. It watches these files and reloads when they change. Do not edit `/etc/falco/falco_rules.yaml`: a package upgrade can overwrite it, and `dpkg -V falco` will show the change. To change a default rule, add an `override` block in a file under `rules.d/`:
 
 ```yaml
 - rule: Read sensitive file untrusted
@@ -214,17 +254,17 @@ Falco loads `/etc/falco/falco_rules.yaml`, then `falco_rules.local.yaml`, then e
     enabled: replace
 ```
 
-`replace` swaps the field's value, while `append` adds to it, which suits a condition (`and not proc.name = backup`) or an output. Files in `rules.d/` load after the default file, so the override finds its rule.
+`replace` changes a field's value. `append` adds to it, which can extend a condition (`and not proc.name = backup`) or an output. Files under `rules.d/` load after the defaults, so the override can find the rule.
 
-On the practice cluster, Falco runs as the systemd service `falco-modern-bpf` on `practice-worker` and logs to the journal, so `journalctl -u falco-modern-bpf` shows its alerts. Out of the box it already flags, among others, a read of `/etc/shadow` with `Sensitive file opened for reading by non-trusted program`.
+On the practice cluster, Falco runs as the `falco-modern-bpf` systemd service on `practice-worker`. Its alerts go to the journal, so read them with `journalctl -u falco-modern-bpf`. The default rules already flag events such as reading `/etc/shadow`, with `Sensitive file opened for reading by non-trusted program`.
 
-**What this stops.** Falco stops attacks from going unnoticed, such as a shell in a production container, a package manager running at night or a process reading private keys, and it turns minutes of attacker activity into an alert with a pod name.
+**What this stops.** Falco helps detect activity such as a shell in a production container, an unexpected package manager or a process reading private keys. Its alert can include the pod name, making the activity easier to investigate.
 
-**Exam traps.** Falco 0.45 adds container and Kubernetes fields to every alert by itself, so `container_name=`, `k8s_pod_name=` and `k8s_ns_name=` appear at the end of each line, whatever the rule's own output says, and that is how you find the pod behind a default rule's alert. The alert shows the rule's output text rather than its name, so search the rules files for the text. Falco on OrbStack also sees more than its own node, because every machine shares one kernel. In the test run, Falco on `practice-worker` reported `Log files were tampered` for a file on `practice-control-plane`, and alerted on commands typed into the `practice-control-plane` shell with `ns=<NA>`, so filter alerts by `ns=` or `k8s_pod_name=` to see only pods.
+**Exam traps.** Falco 0.45 adds container and Kubernetes fields to every alert. Fields such as `container_name=`, `k8s_pod_name=` and `k8s_ns_name=` appear at the end, even if the rule output does not include them. Use these fields to identify the pod behind a default-rule alert. The alert shows the rule's output text, not its name, so search the rule files for that text. On OrbStack, Falco can see events from other machines that share the kernel. In the test run, Falco on `practice-worker` reported `Log files were tampered` for a file on `practice-control-plane`. It also reported commands from the `practice-control-plane` shell with `ns=<NA>`. Filter by `ns=` or `k8s_pod_name=` to focus on pods.
 
 ## Concept: investigating an attack
 
-An attack moves through phases, and each phase leaves different traces:
+An attack often moves through several phases, each leaving different evidence:
 
 1. Get in: an exploited app, a stolen token, a leaked kubeconfig.
 2. Look around: list pods and Secrets, read files, scan the network.
@@ -232,38 +272,45 @@ An attack moves through phases, and each phase leaves different traces:
 4. Reach the goal: steal data, run a miner, plant a backdoor.
 5. Cover the tracks: delete logs, remove the pod.
 
-The audit log shows the API side of each phase. Since 1.30, a service account token's audit entry also names the pod and node it came from, so an API call leads back to a pod. Falco shows what happened inside containers, such as the shell, the file reads and the downloads, so the two side by side on one timeline show the whole path.
+The audit log shows API activity. Since 1.30, a ServiceAccount token's audit entry also names the pod and node it came from, so you can trace an API request to a pod. Falco shows activity inside containers, such as shells, file reads and downloads. Together, the two records can show an attack from start to finish.
 
-The response follows a fixed order. First contain the attack, by scaling the Deployment to zero or isolating the pod with a deny-all NetworkPolicy, so the attacker stops. Then keep the evidence, by copying the logs before anything rotates them, and only then remove the cause and every credential the attacker touched.
+Respond in a safe order. First contain the attack: scale the Deployment to zero or isolate the pod with a deny-all NetworkPolicy. Then preserve evidence by copying the logs before they rotate. After that, remove the cause and replace any credentials the attacker may have accessed.
 
-**Exam traps.** Exam tasks usually ask for a name, such as who deleted a Secret and from which pod, or which pod hunts for keys. In task 6, the audit entry's `user.username` named the service account and `user.extra` named the pod. For a Falco alert, take the pod from `k8s_pod_name=` and then its owner with `k get pod -o jsonpath='{.metadata.ownerReferences}'`, because deleting a pod that a ReplicaSet owns only brings a fresh copy back.
+**Exam traps.** Tasks may ask who deleted a Secret and which pod made the request, or which pod is searching for keys. In task 6, `user.username` identified the ServiceAccount and `user.extra` identified the pod. For a Falco alert, use `k8s_pod_name=` to find the pod, then check its owner with `k get pod -o jsonpath='{.metadata.ownerReferences}'`. Deleting a pod owned by a ReplicaSet only causes a replacement pod to start.
 
 ## The bigger picture: assume breach
 
-Security teams used to aim for a perfect wall, and today the common stance is **assume breach**, which means planning as if an attacker is already inside and making sure you see them and limit them. This module is that stance in practice:
+Security teams cannot rely on a perfect wall. **Assume breach** means planning as if an attacker may already be inside, then working to detect and limit them. This module applies that approach:
 
 1. Limit: read-only roots, seccomp and AppArmor shrink what a compromised container does.
 2. See: Falco watches the kernel, and the audit log watches the API.
 3. Respond: the investigation joins both records into one story.
 
-Real platform teams ship audit logs and Falco alerts off the node to a central system, often a SIEM (security information and event management system), so an attacker who gets root on a node finds no evidence there to erase. They roll out seccomp and AppArmor in learning mode first (`SCMP_ACT_LOG`, complain mode) and enforce later. They also tune Falco rules for weeks, because a tool that raises a hundred false alarms a day trains people to ignore it.
+Platform teams send audit logs and Falco alerts to a central system, often a **SIEM** (security information and event management system). If an attacker gains root on a node, those central records remain available. Teams may start seccomp and AppArmor in learning modes (`SCMP_ACT_LOG` and complain mode), then enforce the rules later. They also tune Falco rules over time: a tool that raises a hundred false alarms each day will be ignored.
 
 ## Why this way
 
-**Why both seccomp and AppArmor?** They see different things, because seccomp sees which kernel feature a process asks for and AppArmor sees which file or capability. A process that needs `openat` passes seccomp, and AppArmor still keeps it away from `/etc`.
+**Why use both seccomp and AppArmor?** They check different things. seccomp checks which kernel feature a process requests; AppArmor checks the file path or capability. A process may need `openat`, but AppArmor can still block it from `/etc`.
 
-**Why doesn't Falco block?** Falco reads a copy of each event in user space, after the kernel acted, and blocking would put a slow user-space program in the path of every syscall on the node. Falco leaves blocking to seccomp, AppArmor and admission, and does the one job they don't, which is noticing the unexpected.
+**Why doesn't Falco block events?** Falco reads a copy of each event in user space after the kernel acts. Blocking would put a user-space program in the path of every syscall on the node. seccomp, AppArmor and admission block known risks; Falco reports unexpected activity.
 
-**Why does the first matching audit rule win?** It makes the policy readable from the top, because you read down until a rule matches and that rule is the answer. Put the specific rules first and the catch-all last.
+**Why does the first matching audit rule win?** It makes the policy easy to read: check rules from the top, and use the first match. Put specific rules first and a catch-all rule last.
 
-**Why log Secrets at Metadata and not at None?** You still want to know who read which Secret and when, but you don't want the Secret's value in a log file that many more people read than the Secret itself.
+**Why log Secret access at Metadata instead of None?** You need to know who read each Secret and when, but you do not want its value copied into a log file that more people can read.
 
 ## Task 1: Turn on audit logging
 
 **Time budget:** 10 minutes. **Host:** `practice-control-plane`.
 
-```console
-$ ./lab.sh task setup 4.6.1
+**Command**
+
+```bash
+./lab.sh task setup 4.6.1
+```
+
+**Result**
+
+```text
 == setup task 4.6.1
 secret/token created
 0
@@ -291,9 +338,9 @@ rules:
 - level: None
 ```
 
-Order matters, because the first matching rule wins. The Secrets rule comes first, so a Secret in `audit-me` gets `Metadata` instead of `RequestResponse` with its contents.
+Rule order matters because the first match wins. Put the Secrets rule first, so a Secret in `audit-me` is logged at `Metadata` rather than `RequestResponse`, which would include its contents.
 
-In the API server manifest, after a backup, add the four flags and the two volumes:
+Back up the API server manifest, then add the four flags and two volumes:
 
 ```yaml
     - --audit-policy-file=/etc/kubernetes/audit/policy.yaml
@@ -321,13 +368,30 @@ In the API server manifest, after a backup, add the four flags and the two volum
     name: audit-log
 ```
 
-When the API server is back, make a request and read the newest entry in the log:
+After the API server starts again, make a request and read the newest log entry:
 
-```console
-root@practice-control-plane:~# k -n audit-me get secret token
+**Command**
+
+```bash
+k -n audit-me get secret token
+```
+
+**Result**
+
+```text
 NAME    TYPE     DATA   AGE
 token   Opaque   1      47s
-root@practice-control-plane:~# tail -1 /var/log/kubernetes/audit/audit.log | python3 -m json.tool | head -20
+```
+
+**Command**
+
+```bash
+tail -1 /var/log/kubernetes/audit/audit.log | python3 -m json.tool | head -20
+```
+
+**Result**
+
+```text
 {
     "kind": "Event",
     "apiVersion": "audit.k8s.io/v1",
@@ -352,8 +416,15 @@ root@practice-control-plane:~# tail -1 /var/log/kubernetes/audit/audit.log | pyt
 
 </details>
 
-```console
-$ ./lab.sh task check 4.6.1
+**Command**
+
+```bash
+./lab.sh task check 4.6.1
+```
+
+**Result**
+
+```text
 == check task 4.6.1
   PASS  --audit-policy-file is /etc/kubernetes/audit/policy.yaml
   PASS  --audit-log-path is /var/log/kubernetes/audit/audit.log
@@ -371,8 +442,15 @@ The check makes three requests of its own and looks for each one in the log.
 
 **Time budget:** 8 minutes. **Host:** `practice-worker`.
 
-```console
-$ ./lab.sh task setup 4.6.2
+**Command**
+
+```bash
+./lab.sh task setup 4.6.2
+```
+
+**Result**
+
+```text
 == setup task 4.6.2
 pod/target created
 pod/target condition met
@@ -394,12 +472,39 @@ active
 
 Save the file, and Falco reloads by itself. Check the reload in the journal, then fire the rule from `practice-control-plane`:
 
-```console
-root@practice-worker:~# journalctl -u falco-modern-bpf -n 20 | grep cks-shell        # "schema validation: ok"
+**Command**
+
+```bash
+journalctl -u falco-modern-bpf -n 20 | grep cks-shell        # "schema validation: ok"
+```
+
+**Result**
+
+```text
 Nov 15 15:17:26 practice-worker falco[35575]:    /etc/falco/rules.d/cks-shell.yaml | schema validation: ok
-root@practice-control-plane:~# k -n falco-test exec target -- sh -c 'echo hello'             # on practice-control-plane
+```
+
+**Command**
+
+```bash
+k -n falco-test exec target -- sh -c 'echo hello'             # on practice-control-plane
+```
+
+**Result**
+
+```text
 hello
-root@practice-worker:~# journalctl -u falco-modern-bpf --since -1min | grep 'ns=falco-test'
+```
+
+**Command**
+
+```bash
+journalctl -u falco-modern-bpf --since -1min | grep 'ns=falco-test'
+```
+
+**Result**
+
+```text
 Nov 15 15:17:33 practice-worker falco[35575]: 15:17:33.289362971: Warning shell in container (time=15:17:33.289362971 user=root ns=falco-test pod=target container=target cmd=sh -c echo hello) container_id=0d062466cf6a container_name=target container_image_repository=docker.io/library/nginx container_image_tag=1.27-alpine k8s_pod_name=target k8s_ns_name=falco-test
 ```
 
@@ -407,8 +512,15 @@ Falco's documentation, which the exam allows, lists every field under "Supported
 
 </details>
 
-```console
-$ ./lab.sh task check 4.6.2
+**Command**
+
+```bash
+./lab.sh task check 4.6.2
+```
+
+**Result**
+
+```text
 == check task 4.6.2
   PASS  a rule named 'Shell in container (cks)' exists in /etc/falco/rules.d/
   PASS  falco accepts every rules file
@@ -420,8 +532,15 @@ $ ./lab.sh task check 4.6.2
 
 **Time budget:** 6 minutes. **Host:** `practice-control-plane`.
 
-```console
-$ ./lab.sh task setup 4.6.3
+**Command**
+
+```bash
+./lab.sh task setup 4.6.3
+```
+
+**Result**
+
+```text
 == setup task 4.6.3
 deployment.apps/web created
 service/web exposed
@@ -453,11 +572,28 @@ Run `k -n immutable edit deploy web`, and add the setting and three writable fol
 
 Without the volumes, nginx exits at start, and in the test run the pod went into `CrashLoopBackOff` with the log line `mkdir() "/var/cache/nginx/client_temp" failed (30: Read-only file system)`. Prove both sides, the refused write and the page that still serves:
 
-```console
-root@practice-control-plane:~# k -n immutable exec deploy/web -- touch /cks-was-here    # Read-only file system
+**Command**
+
+```bash
+k -n immutable exec deploy/web -- touch /cks-was-here    # Read-only file system
+```
+
+**Result**
+
+```text
 touch: /cks-was-here: Read-only file system
 command terminated with exit code 1
-root@practice-control-plane:~# k -n immutable run t --rm -i --restart=Never --image=busybox:1.36 -- wget -qO- http://web | head -4
+```
+
+**Command**
+
+```bash
+k -n immutable run t --rm -i --restart=Never --image=busybox:1.36 -- wget -qO- http://web | head -4
+```
+
+**Result**
+
+```text
 All commands and output from this session will be recorded in container logs, including credentials and sensitive information passed through the command prompt.
 If you don't see a command prompt, try pressing enter.
 <!DOCTYPE html>
@@ -468,8 +604,15 @@ If you don't see a command prompt, try pressing enter.
 
 </details>
 
-```console
-$ ./lab.sh task check 4.6.3
+**Command**
+
+```bash
+./lab.sh task check 4.6.3
+```
+
+**Result**
+
+```text
 == check task 4.6.3
   PASS  container web has readOnlyRootFilesystem: true
   PASS  the Deployment's pod is Ready
@@ -482,8 +625,15 @@ $ ./lab.sh task check 4.6.3
 
 **Time budget:** 6 minutes. **Hosts:** `practice-worker`, then `practice-control-plane`.
 
-```console
-$ ./lab.sh task setup 4.6.4
+**Command**
+
+```bash
+./lab.sh task setup 4.6.4
+```
+
+**Result**
+
+```text
 == setup task 4.6.4
 -rw-r--r-- 1 root root 149 Nov 15 15:17 /root/cks/no-chmod.json
 ```
@@ -495,9 +645,28 @@ $ ./lab.sh task setup 4.6.4
 
 Copy the profile into the kubelet's seccomp folder on `practice-worker`, the node that will run the pod:
 
-```console
-root@practice-worker:~# mkdir -p /var/lib/kubelet/seccomp/profiles
-root@practice-worker:~# cp /root/cks/no-chmod.json /var/lib/kubelet/seccomp/profiles/
+**Command**
+
+```bash
+mkdir -p /var/lib/kubelet/seccomp/profiles
+```
+
+**Result**
+
+```text
+No output.
+```
+
+**Command**
+
+```bash
+cp /root/cks/no-chmod.json /var/lib/kubelet/seccomp/profiles/
+```
+
+**Result**
+
+```text
+No output.
 ```
 
 Then create the pod from `practice-control-plane`, pinned to `practice-worker`:
@@ -520,8 +689,15 @@ spec:
     command: [sleep, 1d]
 ```
 
-```console
-root@practice-control-plane:~# k -n seccomp exec locked -- sh -c 'touch /tmp/f && chmod 600 /tmp/f'
+**Command**
+
+```bash
+k -n seccomp exec locked -- sh -c 'touch /tmp/f && chmod 600 /tmp/f'
+```
+
+**Result**
+
+```text
 chmod: /tmp/f: Operation not permitted
 command terminated with exit code 1
 ```
@@ -530,8 +706,15 @@ In the test run, that printed `chmod: /tmp/f: Operation not permitted`, while wr
 
 </details>
 
-```console
-$ ./lab.sh task check 4.6.4
+**Command**
+
+```bash
+./lab.sh task check 4.6.4
+```
+
+**Result**
+
+```text
 == check task 4.6.4
   PASS  the kubelet finds the profile at /var/lib/kubelet/seccomp/profiles/no-chmod.json
   PASS  pod locked in seccomp uses the Localhost profile profiles/no-chmod.json
@@ -549,8 +732,15 @@ The AppArmor tasks need a kernel with AppArmor turned on, which the kernel the k
 
 **Time budget:** 8 minutes. **Host:** `practice-control-plane`.
 
-```console
-$ ./lab.sh task setup 4.6.6
+**Command**
+
+```bash
+./lab.sh task setup 4.6.6
+```
+
+**Result**
+
+```text
 == setup task 4.6.6
 serviceaccount/ci-bot created
 serviceaccount/docs-bot created
@@ -572,8 +762,15 @@ The setup needs audit logging, so when task 1 isn't done, it applies task 1's so
 <details>
 <summary>Solution</summary>
 
-```console
-root@practice-control-plane:~# grep '"verb":"delete"' /var/log/kubernetes/audit/audit.log | grep '"name":"prod-db"' | tail -1 | python3 -m json.tool
+**Command**
+
+```bash
+grep '"verb":"delete"' /var/log/kubernetes/audit/audit.log | grep '"name":"prod-db"' | tail -1 | python3 -m json.tool
+```
+
+**Result**
+
+```text
 {
     "kind": "Event",
     "apiVersion": "audit.k8s.io/v1",
@@ -598,13 +795,51 @@ root@practice-control-plane:~# grep '"verb":"delete"' /var/log/kubernetes/audit/
 
 The pod no longer exists, but its token carried the pod's name, so the log keeps it. The source IP is the node's rather than the pod's, because the request left the pod through the node.
 
-```console
-root@practice-control-plane:~# echo "system:serviceaccount:team-x:ci-bot nightly-cleanup" > /root/cks/culprit.txt
-root@practice-control-plane:~# k -n team-x get rolebinding -o wide | grep ci-bot
+**Command**
+
+```bash
+echo "system:serviceaccount:team-x:ci-bot nightly-cleanup" > /root/cks/culprit.txt
+```
+
+**Result**
+
+```text
+No output.
+```
+
+**Command**
+
+```bash
+k -n team-x get rolebinding -o wide | grep ci-bot
+```
+
+**Result**
+
+```text
 ci-bot-secrets     Role/secret-admin   5s                     team-x/ci-bot
-root@practice-control-plane:~# k -n team-x delete rolebinding ci-bot-secrets
+```
+
+**Command**
+
+```bash
+k -n team-x delete rolebinding ci-bot-secrets
+```
+
+**Result**
+
+```text
 rolebinding.rbac.authorization.k8s.io "ci-bot-secrets" deleted from team-x namespace
-root@practice-control-plane:~# k auth can-i delete secrets -n team-x --as=system:serviceaccount:team-x:ci-bot    # no
+```
+
+**Command**
+
+```bash
+k auth can-i delete secrets -n team-x --as=system:serviceaccount:team-x:ci-bot    # no
+```
+
+**Result**
+
+```text
 no
 ```
 
@@ -612,8 +847,15 @@ no
 
 </details>
 
-```console
-$ ./lab.sh task check 4.6.6
+**Command**
+
+```bash
+./lab.sh task check 4.6.6
+```
+
+**Result**
+
+```text
 == check task 4.6.6
   PASS  /root/cks/culprit.txt names the ServiceAccount and the pod
   PASS  RoleBinding ci-bot-secrets is gone
@@ -626,8 +868,15 @@ $ ./lab.sh task check 4.6.6
 
 **Time budget:** 8 minutes. **Host:** `practice-worker`.
 
-```console
-$ ./lab.sh task setup 4.6.7
+**Command**
+
+```bash
+./lab.sh task setup 4.6.7
+```
+
+**Result**
+
+```text
 == setup task 4.6.7
 active
 ```
@@ -657,12 +906,39 @@ active
 
 Falco reloads by itself, so check the reload in the journal and then fire the rule from `practice-control-plane`:
 
-```console
-root@practice-worker:~# journalctl -u falco-modern-bpf -n 20 | grep cks-pkg         # "schema validation: ok"
+**Command**
+
+```bash
+journalctl -u falco-modern-bpf -n 20 | grep cks-pkg         # "schema validation: ok"
+```
+
+**Result**
+
+```text
 Nov 15 15:18:21 practice-worker falco[35575]:    /etc/falco/rules.d/cks-pkg.yaml | schema validation: ok
-root@practice-control-plane:~# k -n falco-test exec target -- apk --version                # on practice-control-plane
+```
+
+**Command**
+
+```bash
+k -n falco-test exec target -- apk --version                # on practice-control-plane
+```
+
+**Result**
+
+```text
 apk-tools 2.14.6, compiled for aarch64.
-root@practice-worker:~# journalctl -u falco-modern-bpf --since -1min | grep 'package manager'
+```
+
+**Command**
+
+```bash
+journalctl -u falco-modern-bpf --since -1min | grep 'package manager'
+```
+
+**Result**
+
+```text
 Nov 15 15:17:59 practice-worker falco[35575]: 15:17:59.158277787: Warning shell in container (time=15:17:59.158277787 user=root ns=<NA> pod=<NA> container=<NA> cmd=bash -c bash -c 'journalctl -u falco-modern-bpf --since '\"'\"'2026-11-15 15:17:57'\"'\"' --no-pager | grep -qE '\"'\"'Error package manager in pod \\(ns=falco-test pod=target proc=apk\\)'\"'\"'') container_id=container/01 container_name=<NA> container_image_repository=<NA> container_image_tag=<NA> k8s_pod_name=<NA> k8s_ns_name=<NA>
 Nov 15 15:17:59 practice-worker falco[35575]: 15:17:59.160025966: Warning shell in container (time=15:17:59.160025966 user=root ns=<NA> pod=<NA> container=<NA> cmd=bash -c journalctl -u falco-modern-bpf --since '2026-11-15 15:17:57' --no-pager | grep -qE 'Error package manager in pod \\(ns=falco-test pod=target proc=apk\\)') container_id=container/01 container_name=<NA> container_image_repository=<NA> container_image_tag=<NA> k8s_pod_name=<NA> k8s_ns_name=<NA>
 Nov 15 15:18:01 practice-worker falco[35575]: 15:18:01.324540662: Warning shell in container (time=15:18:01.324540662 user=root ns=<NA> pod=<NA> container=<NA> cmd=bash -c bash -c 'journalctl -u falco-modern-bpf --since '\"'\"'2026-11-15 15:17:59'\"'\"' --no-pager | grep -qE '\"'\"'Error package manager in pod \\(ns=falco-test pod=target proc=apk\\)'\"'\"'') container_id=container/01 container_name=<NA> container_image_repository=<NA> container_image_tag=<NA> k8s_pod_name=<NA> k8s_ns_name=<NA>
@@ -690,8 +966,15 @@ In the alert, everything after the closing bracket is the part Falco 0.45 append
 
 </details>
 
-```console
-$ ./lab.sh task check 4.6.7
+**Command**
+
+```bash
+./lab.sh task check 4.6.7
+```
+
+**Result**
+
+```text
 == check task 4.6.7
   PASS  /etc/falco/rules.d/cks-pkg.yaml defines the list cks_pkg_mgrs with apk, apt, apt-get, dpkg and pip
   PASS  /etc/falco/rules.d/cks-pkg.yaml defines the macro cks_in_pod, and the rule uses the macro and the list
@@ -704,8 +987,15 @@ $ ./lab.sh task check 4.6.7
 
 **Time budget:** 6 minutes. **Host:** `practice-worker`.
 
-```console
-$ ./lab.sh task setup 4.6.8
+**Command**
+
+```bash
+./lab.sh task setup 4.6.8
+```
+
+**Result**
+
+```text
 == setup task 4.6.8
   /etc/falco/falco_rules.yaml matches the package
 ```
@@ -734,9 +1024,27 @@ Write the overrides from the theory into `/etc/falco/rules.d/cks-override.yaml`,
 
 Test from `practice-control-plane`. A shell "with a terminal" needs `-t`, which is what the second command adds:
 
-```console
-root@practice-control-plane:~# k -n falco-test exec target -- cat /etc/shadow > /dev/null
-root@practice-control-plane:~# k -n falco-test exec -it target -- sh -c 'echo hi'
+**Command**
+
+```bash
+k -n falco-test exec target -- cat /etc/shadow > /dev/null
+```
+
+**Result**
+
+```text
+No output.
+```
+
+**Command**
+
+```bash
+k -n falco-test exec -it target -- sh -c 'echo hi'
+```
+
+**Result**
+
+```text
 hi
 ```
 
@@ -752,8 +1060,15 @@ The rule's name and its output text differ, so find a rule by name with `grep -n
 
 </details>
 
-```console
-$ ./lab.sh task check 4.6.8
+**Command**
+
+```bash
+./lab.sh task check 4.6.8
+```
+
+**Result**
+
+```text
 == check task 4.6.8
   PASS  /etc/falco/falco_rules.yaml is unchanged
   PASS  reading /etc/shadow in falco-test/target raises a Critical alert
@@ -765,8 +1080,15 @@ $ ./lab.sh task check 4.6.8
 
 **Time budget:** 6 minutes. **Hosts:** `practice-worker`, then `practice-control-plane`.
 
-```console
-$ ./lab.sh task setup 4.6.9
+**Command**
+
+```bash
+./lab.sh task setup 4.6.9
+```
+
+**Result**
+
+```text
 == setup task 4.6.9
 deployment.apps/cart created
 deployment.apps/inventory created
@@ -780,26 +1102,68 @@ deployment.apps/reports created
 
 On `practice-worker`, filter the alerts by namespace, because Falco adds the namespace to every line:
 
-```console
-root@practice-worker:~# journalctl -u falco-modern-bpf --since -5min | grep 'k8s_ns_name=shop-runtime' | tail -1
+**Command**
+
+```bash
+journalctl -u falco-modern-bpf --since -5min | grep 'k8s_ns_name=shop-runtime' | tail -1
+```
+
+**Result**
+
+```text
 Nov 15 20:24:18 practice-worker falco[35575]: 16:19:29.686354270: Warning Grep private keys or passwords activities found | evt_type=execve user=root user_uid=0 user_loginuid=-1 process=find proc_exepath=/bin/find parent=sh command=find / -name id_rsa terminal=0 exe_flags=EXE_WRITABLE|EXE_LOWER_LAYER container_id=937f47cf6f85 container_name=busybox container_image_repository=docker.io/library/busybox container_image_tag=1.36 k8s_pod_name=inventory-fcc7f8846-852zt k8s_ns_name=shop-runtime
 ```
 
 In the test run, the line began `Warning Grep private keys or passwords activities found | ... process=find ... command=find / -name id_rsa` and ended with `k8s_pod_name=inventory-fcc7f88...`. The alert shows the rule's output text rather than its name, so find the name from the text:
 
-```console
-root@practice-worker:~# grep -B20 'Grep private keys or passwords activities found' /etc/falco/falco_rules.yaml | grep 'rule:' | tail -1
+**Command**
+
+```bash
+grep -B20 'Grep private keys or passwords activities found' /etc/falco/falco_rules.yaml | grep 'rule:' | tail -1
+```
+
+**Result**
+
+```text
 - rule: Search Private Keys or Passwords
 ```
 
 That prints `- rule: Search Private Keys or Passwords`. On `practice-control-plane`, the pod's `app` label names its Deployment, which is what you delete:
 
-```console
-root@practice-control-plane:~# k -n shop-runtime get pod <pod> --show-labels
+**Command**
+
+```bash
+k -n shop-runtime get pod <pod> --show-labels
+```
+
+**Result**
+
+```text
 NAME                        READY   STATUS    RESTARTS   AGE   LABELS
 inventory-fcc7f8846-852zt   1/1     Running   0          41s   app=inventory,pod-template-hash=fcc7f8846
-root@practice-control-plane:~# printf 'Search Private Keys or Passwords\nshop-runtime/inventory\n' > /root/cks/falco-finding.txt
-root@practice-control-plane:~# k -n shop-runtime delete deploy inventory
+```
+
+**Command**
+
+```bash
+printf 'Search Private Keys or Passwords\nshop-runtime/inventory\n' > /root/cks/falco-finding.txt
+```
+
+**Result**
+
+```text
+No output.
+```
+
+**Command**
+
+```bash
+k -n shop-runtime delete deploy inventory
+```
+
+**Result**
+
+```text
 deployment.apps "inventory" deleted from shop-runtime namespace
 ```
 
@@ -807,8 +1171,15 @@ The transcript ran the first command with the name of the inventory pod from the
 
 </details>
 
-```console
-$ ./lab.sh task check 4.6.9
+**Command**
+
+```bash
+./lab.sh task check 4.6.9
+```
+
+**Result**
+
+```text
 == check task 4.6.9
   PASS  /root/cks/falco-finding.txt holds the rule name and shop-runtime/inventory
   PASS  Deployment inventory is gone
@@ -820,8 +1191,15 @@ $ ./lab.sh task check 4.6.9
 
 **Time budget:** 8 minutes. **Host:** `practice-control-plane`.
 
-```console
-$ ./lab.sh task setup 4.6.10
+**Command**
+
+```bash
+./lab.sh task setup 4.6.10
+```
+
+**Result**
+
+```text
 == setup task 4.6.10
 role.rbac.authorization.k8s.io/secret-admin created
 rolebinding.rbac.authorization.k8s.io/alice-secrets created
@@ -848,23 +1226,89 @@ The setup needs audit logging, so when task 1 isn't done, it applies task 1's so
 
 Search the log once for each question, and count only the `ResponseComplete` stage, because each request also produces other stages:
 
-```console
-root@practice-control-plane:~# L=/var/log/kubernetes/audit/audit.log
-root@practice-control-plane:~# grep '"name":"salaries"' $L | grep '"verb":"get"' | grep ResponseComplete | python3 -m json.tool | grep username
+**Command**
+
+```bash
+L=/var/log/kubernetes/audit/audit.log
+```
+
+**Result**
+
+```text
+No output.
+```
+
+**Command**
+
+```bash
+grep '"name":"salaries"' $L | grep '"verb":"get"' | grep ResponseComplete | python3 -m json.tool | grep username
+```
+
+**Result**
+
+```text
         "username": "alice",
-root@practice-control-plane:~# grep '"name":"old-salaries"' $L | grep '"verb":"delete"' | grep ResponseComplete | grep -o '"username":"[^"]*"'
+```
+
+**Command**
+
+```bash
+grep '"name":"old-salaries"' $L | grep '"verb":"delete"' | grep ResponseComplete | grep -o '"username":"[^"]*"'
+```
+
+**Result**
+
+```text
 "username":"bob"
-root@practice-control-plane:~# grep '"verb":"list"' $L | grep '"resource":"secrets","namespace":"hr"' | grep '"username":"carol"' | grep -c ResponseComplete
+```
+
+**Command**
+
+```bash
+grep '"verb":"list"' $L | grep '"resource":"secrets","namespace":"hr"' | grep '"username":"carol"' | grep -c ResponseComplete
+```
+
+**Result**
+
+```text
 2
 ```
 
 In the test run, the answers were `alice`, `bob` and `2`. Task 1's policy logs Secrets at `Metadata`, so each line names the user and the object but holds no Secret data.
 
-```console
-root@practice-control-plane:~# printf 'alice\nbob\n2\n' > /root/cks/audit-answers.txt
-root@practice-control-plane:~# k -n hr get rolebinding -o wide | grep bob
+**Command**
+
+```bash
+printf 'alice\nbob\n2\n' > /root/cks/audit-answers.txt
+```
+
+**Result**
+
+```text
+No output.
+```
+
+**Command**
+
+```bash
+k -n hr get rolebinding -o wide | grep bob
+```
+
+**Result**
+
+```text
 bob-secrets     Role/secret-admin   1s    bob              
-root@practice-control-plane:~# k -n hr delete rolebinding bob-secrets
+```
+
+**Command**
+
+```bash
+k -n hr delete rolebinding bob-secrets
+```
+
+**Result**
+
+```text
 rolebinding.rbac.authorization.k8s.io "bob-secrets" deleted from hr namespace
 ```
 
@@ -872,8 +1316,15 @@ rolebinding.rbac.authorization.k8s.io "bob-secrets" deleted from hr namespace
 
 </details>
 
-```console
-$ ./lab.sh task check 4.6.10
+**Command**
+
+```bash
+./lab.sh task check 4.6.10
+```
+
+**Result**
+
+```text
 == check task 4.6.10
   PASS  line 1 of /root/cks/audit-answers.txt: alice read salaries
   PASS  line 2: bob deleted old-salaries
@@ -886,8 +1337,15 @@ $ ./lab.sh task check 4.6.10
 
 **Time budget:** 8 minutes. **Host:** `practice-control-plane`.
 
-```console
-$ ./lab.sh task setup 4.6.11
+**Command**
+
+```bash
+./lab.sh task setup 4.6.11
+```
+
+**Result**
+
+```text
 == setup task 4.6.11
 rolebinding.rbac.authorization.k8s.io/alice-edit created
 secret/s1 created
@@ -944,10 +1402,27 @@ rules:
 
 The API server reads the policy only at start, and the manifest doesn't change, so restart it by moving the manifest out and back, as in [module 4.4, task 5](04-hardening-workloads.md#task-5-rotate-the-encryption-key). In the test run, that took 42 seconds. Then make some traffic and read the newest lines:
 
-```console
-root@practice-control-plane:~# k -n audit-11 run p1 --image=busybox:1.36 -- sleep 1
+**Command**
+
+```bash
+k -n audit-11 run p1 --image=busybox:1.36 -- sleep 1
+```
+
+**Result**
+
+```text
 pod/p1 created
-root@practice-control-plane:~# tail -3 /var/log/kubernetes/audit/audit.log | grep -o '"level":"[A-Za-z]*","auditID[^,]*,"stage":"[A-Za-z]*","requestURI":"[^"]*","verb":"[a-z]*"'
+```
+
+**Command**
+
+```bash
+tail -3 /var/log/kubernetes/audit/audit.log | grep -o '"level":"[A-Za-z]*","auditID[^,]*,"stage":"[A-Za-z]*","requestURI":"[^"]*","verb":"[a-z]*"'
+```
+
+**Result**
+
+```text
 "level":"Metadata","auditID":"67d8da68-59fe-4e59-8bae-a7246e98ad01","stage":"ResponseStarted","requestURI":"/api/v1/namespaces/seccomp/configmaps?allowWatchBookmarks=true\u0026fieldSelector=metadata.name%3Dkube-root-ca.crt\u0026resourceVersion=1511\u0026resourceVersionMatch=NotOlderThan\u0026sendInitialEvents=true\u0026timeout=56m10s\u0026timeoutSeconds=3370\u0026watch=true","verb":"watch"
 "level":"Metadata","auditID":"2fc51c1a-eaee-4119-95ba-0e8a2235e3c3","stage":"ResponseStarted","requestURI":"/api/v1/configmaps?allowWatchBookmarks=true\u0026labelSelector=OWNER%21%3DTILLER\u0026resourceVersion=1637\u0026resourceVersionMatch=NotOlderThan\u0026sendInitialEvents=true\u0026timeout=5m48s\u0026timeoutSeconds=348\u0026watch=true","verb":"watch"
 "level":"Request","auditID":"e7e96e72-907f-4cb5-a7a3-3b6481421657","stage":"ResponseComplete","requestURI":"/api/v1/namespaces/audit-11/pods?fieldManager=kubectl-run","verb":"create"
@@ -955,8 +1430,15 @@ root@practice-control-plane:~# tail -3 /var/log/kubernetes/audit/audit.log | gre
 
 </details>
 
-```console
-$ ./lab.sh task check 4.6.11
+**Command**
+
+```bash
+./lab.sh task check 4.6.11
+```
+
+**Result**
+
+```text
 == check task 4.6.11
   PASS  alice's get on a Secret appears at Metadata
   PASS  alice's Deployment create appears at RequestResponse
@@ -977,8 +1459,15 @@ This task sits in [module 4.7](07-kernel-and-host-security.md#task-7-apparmor-fo
 
 **Time budget:** 5 minutes. **Host:** `practice-control-plane`.
 
-```console
-$ ./lab.sh task setup 4.6.13
+**Command**
+
+```bash
+./lab.sh task setup 4.6.13
+```
+
+**Result**
+
+```text
 == setup task 4.6.13
 pod/frozen created
 pod/frozen-too created
@@ -999,8 +1488,15 @@ pod/frozen-but-privileged created
 
 Print each container's two settings, one line per pod, so the pods that fail the test stand out:
 
-```console
-root@practice-control-plane:~# k -n immutable-check get pods -o jsonpath='{range .items[*]}{.metadata.name}{": ro="}{.spec.containers[*].securityContext.readOnlyRootFilesystem}{" priv="}{.spec.containers[*].securityContext.privileged}{"\n"}{end}'
+**Command**
+
+```bash
+k -n immutable-check get pods -o jsonpath='{range .items[*]}{.metadata.name}{": ro="}{.spec.containers[*].securityContext.readOnlyRootFilesystem}{" priv="}{.spec.containers[*].securityContext.privileged}{"\n"}{end}'
+```
+
+**Result**
+
+```text
 frozen: ro=true priv=
 frozen-but-privileged: ro=true priv=true
 frozen-too: ro=true priv=
@@ -1010,8 +1506,15 @@ writable: ro= priv=
 
 A pod is immutable only when every container says `ro=true` and none says `priv=true`. In the test run, three pods failed that test: `writable` (no setting), `half-frozen` (one of its two containers has no setting) and `frozen-but-privileged`, whose read-only root protects nothing, because a privileged container remounts any file system it likes.
 
-```console
-root@practice-control-plane:~# k -n immutable-check delete pod writable half-frozen frozen-but-privileged
+**Command**
+
+```bash
+k -n immutable-check delete pod writable half-frozen frozen-but-privileged
+```
+
+**Result**
+
+```text
 pod "writable" deleted from immutable-check namespace
 pod "half-frozen" deleted from immutable-check namespace
 pod "frozen-but-privileged" deleted from immutable-check namespace
@@ -1019,8 +1522,15 @@ pod "frozen-but-privileged" deleted from immutable-check namespace
 
 </details>
 
-```console
-$ ./lab.sh task check 4.6.13
+**Command**
+
+```bash
+./lab.sh task check 4.6.13
+```
+
+**Result**
+
+```text
 == check task 4.6.13
   PASS  writable, half-frozen and frozen-but-privileged are gone
   PASS  frozen and frozen-too still run

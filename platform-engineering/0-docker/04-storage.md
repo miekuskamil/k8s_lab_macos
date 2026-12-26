@@ -6,30 +6,37 @@
 
 **You need:** the toolbox shell, in the repo folder.
 
-Module 0.1 showed that a container's writable layer dies with the container. That's the right default for code, and the wrong one for a database, an upload folder or a cache you paid for. Docker offers three ways to put a folder into a container from outside its layers: a named volume that Docker manages, a bind mount of a folder from the Docker host, and a tmpfs mount in memory. Each one survives different events, behaves differently with file ownership, and fails in its own surprising way, and those surprises cause most of the "my data is gone" and "permission denied" tickets that teams file about containers. This module tries all three and ends with a backup of a volume.
+Module 0.1 showed that a container's writable layer disappears when the container is removed. That works for temporary files, but not for database files or uploads that must remain. Docker can mount a named volume, a folder from the Docker host, or a tmpfs in memory into a container. Each has different rules for persistence, ownership and access. This module compares the three kinds of mount and then backs up and restores a volume.
 
 Time: about 35 minutes. Adds a few small containers and volumes, under 10 MiB.
 
-```console
-$ ./lab.sh reset docker
+**Command**
+
+```bash
+./lab.sh reset docker
+```
+
+**Result**
+
+```text
 Removing the Docker track's containers, networks, volumes and images
 Done. No course containers, networks or volumes are left.
 ```
 
 ## Concept: three places a container's folder comes from
 
-A mount replaces one folder of the container's filesystem with something from outside the image's layers, the way a library hands you a book on loan: you read and write in it as if it were yours, but it lives on someone else's shelf. What changes between the three kinds is which shelf.
+A mount makes a folder from outside the image available at a path inside the container. The container reads and writes there, but the data is stored separately from its image and writable layer. The mount type determines where that data lives and how long it remains.
 
-A named volume lives on the Docker host's disk under `/var/lib/docker/volumes/<name>/_data`, and Docker creates, lists and deletes it. It outlives every container that uses it, so it's the right home for a database's files. A bind mount takes a path on the Docker host and shows it inside the container, both ways, so it fits config files and source code you edit while the container runs. A tmpfs mount lives only in memory, never touches a disk and disappears when the container stops, which suits scratch files and secrets that must never land on disk.
+A named volume is managed by Docker and stored on the Docker host's disk, under `/var/lib/docker/volumes/<name>/_data`. It remains after its containers are removed, which makes it useful for database files. A bind mount exposes a Docker-host path inside the container, so changes are visible from both places; it is useful for source code and configuration. A tmpfs uses memory and disappears when the container stops, making it suitable for temporary files or secrets that should not be written to disk.
 
 ![Three kinds of mounts: a volume under Docker's data folder, a bind mount of a host path, and tmpfs in memory](../../docs/diagrams/chapters/0.4-mount-types.svg)
 
 Follow the three mounts of one container from the steps below:
 
-1. `/data` comes from the named volume `course-data`, a folder Docker made under `/var/lib/docker/volumes`.
-2. `/usr/share/nginx/html` comes from a folder in the repo, which on a Mac reaches OrbStack's VM through its file share and on Linux is a plain folder of the host.
-3. `/scratch` is tmpfs, memory of the Docker host with a size limit.
-4. Everything else, such as `/etc`, still comes from the image's layers plus the container's writable layer.
+1. `/data` is backed by the named volume `course-data`, which Docker stores under `/var/lib/docker/volumes`.
+2. `/usr/share/nginx/html` is backed by a repository folder. On a Mac, OrbStack shares that folder with its VM; on Linux, it is a host folder.
+3. `/scratch` uses tmpfs in the Docker host's memory and has a size limit.
+4. Paths without a mount, such as `/etc`, come from the image and the container's writable layer.
 
 ## Concept: what survives what
 
@@ -44,170 +51,483 @@ The table answers the question teams ask after an outage. A tick means the data 
 | `docker volume rm` | ✗ | ✗ | ✓ | ✗ |
 | Docker host reboot | ✓ (if the container stays) | ✓ | ✓ | ✗ |
 
-A volume has one more feature that a bind mount lacks. When you mount an empty volume over a folder that the image already fills, Docker first copies the image's files and their owners into the volume, so the app finds its defaults. A bind mount never copies; it hides the image's folder behind whatever the host folder holds, even if that's nothing. Step 3 shows both, and step 5 shows why the copied owner matters for apps that don't run as root.
+When an empty volume is mounted over a folder that already has files in the image, Docker copies those files and their owners into the volume. A bind mount does not copy anything; it hides the image's folder behind the host folder, even when that folder is empty. Step 3 compares the two cases, and step 5 shows how copied ownership affects a non-root app.
 
 ## The bigger picture: storage in Kubernetes
 
-Kubernetes keeps the same three ideas under other names. A PersistentVolumeClaim is the named volume, provided by a storage driver instead of a local folder, and it outlives pods the way a volume outlives containers. `hostPath` is the bind mount, which platform teams forbid for ordinary apps because it gives a pod a view of the node's disk. An `emptyDir` with `medium: Memory` is tmpfs. The questions from this module carry over unchanged: who owns the files, what deletes the data, and how you back it up.
+Kubernetes uses similar storage choices. A PersistentVolumeClaim requests storage that can outlive a pod. `hostPath` exposes a node folder, like a bind mount, and is restricted for ordinary apps because it gives them access to the node's filesystem. An `emptyDir` with `medium: Memory` uses memory like tmpfs. In each case, check who owns the files, what removes them and how to back them up.
 
 ## Why this way
 
-**Why does a volume live under `/var/lib/docker` and not in your project folder?** Docker manages it as an object with a name, a driver and labels, so it works the same on every host and survives when someone moves or deletes a project folder. The price is that you reach its files only through a container, which step 7 uses for a backup.
+**Why does a volume live under `/var/lib/docker` and not in your project folder?** Docker manages the volume separately from the project directory, so it remains when that directory moves or is deleted. The trade-off is that you usually access its files through a container, as step 7 does for the backup.
 
-**Why does a bind mount path refer to the Docker host and not to the toolbox?** The Docker engine creates the mount, and it only knows its own filesystem. That's why `compose.yaml` mounts the repo into the toolbox at the same path as on your machine: a path you type in the toolbox then also exists for the engine.
+**Why does a bind mount path refer to the Docker host and not to the toolbox?** The Docker engine creates the mount and must be able to see the source path. The lab exposes the repository to both the toolbox and engine at the same path, so `$PWD` works for both.
 
-**Why tmpfs for scratch data?** It's fast, it never fills the host's disk, and it leaves nothing behind for a later container or an attacker to find. Its size limit also caps a runaway temporary file.
+**Why tmpfs for scratch data?** It avoids writing temporary data to disk, and a size limit prevents it from using too much memory. The data is lost when the container stops, so do not use it for files that must persist.
 
 ## Do it
 
 ### 1. A named volume outlives its containers
 
-```console
-$ docker volume create course-data
+**Command**
+
+```bash
+docker volume create course-data
+```
+
+**Result**
+
+```text
 course-data
+```
 
-$ docker run --rm -v course-data:/data alpine:3.22.2 sh -c 'echo "saved at $(date +%T)" > /data/note.txt'
-$ docker run --rm -v course-data:/data alpine:3.22.2 cat /data/note.txt
-saved at 15:57:21
+**Command**
 
-$ docker volume inspect -f '{{.Mountpoint}}' course-data
-/var/lib/docker/volumes/course-data/_data
+```bash
+docker run --rm -v course-data:/data alpine:3.22.2 sh -c 'echo "saved at $(date +%T)" > /data/note.txt'
+```
 
-$ docker run --rm --privileged --pid=host alpine:3.22.2 cat /proc/1/root/var/lib/docker/volumes/course-data/_data/note.txt
+**Result**
+
+```text
+No terminal output.
+```
+
+**Command**
+
+```bash
+docker run --rm -v course-data:/data alpine:3.22.2 cat /data/note.txt
+```
+
+**Result**
+
+```text
 saved at 15:57:21
 ```
 
-**What you should see.** The first container wrote the note and ended, `--rm` removed it, and a second, brand-new container still reads the note, because the volume lives outside both. `docker volume inspect` names the folder on the Docker host, and the privileged debug container from module 0.1 reads the same file there: with `--pid=host` it sees the host's process 1, and `/proc/1/root` is that process's view of the host's filesystem. On a Mac that folder sits inside OrbStack's VM, not on your Mac's disk.
+**Command**
+
+```bash
+docker volume inspect -f '{{.Mountpoint}}' course-data
+```
+
+**Result**
+
+```text
+/var/lib/docker/volumes/course-data/_data
+```
+
+**Command**
+
+```bash
+docker run --rm --privileged --pid=host alpine:3.22.2 cat /proc/1/root/var/lib/docker/volumes/course-data/_data/note.txt
+```
+
+**Result**
+
+```text
+saved at 15:57:21
+```
+
+**What you should see.** The first container writes the note and exits. Although `--rm` removes that container, the next container can still read the note from `course-data`. `docker volume inspect` shows the host path. The debug container from module 0.1 can read the same file through `/proc/1/root`, because `--pid=host` gives it the host's process view. On a Mac, the path is inside OrbStack's VM, not on the Mac's filesystem.
 
 ### 2. A bind mount shows a host folder, both ways
 
 <!-- fails-ok -->
-```console
-$ mkdir -p platform-engineering/0-docker/work/site && echo '<h1>from the repo</h1>' > platform-engineering/0-docker/work/site/index.html
-$ SITE="$PWD/platform-engineering/0-docker/work/site"
 
-$ docker run -d --name course-site -p 8885:80 -v "$SITE":/usr/share/nginx/html:ro nginx:1.28.0-alpine
+**Command**
+
+```bash
+mkdir -p platform-engineering/0-docker/work/site && echo '<h1>from the repo</h1>' > platform-engineering/0-docker/work/site/index.html
+```
+
+**Result**
+
+```text
+No terminal output.
+```
+
+**Command**
+
+```bash
+SITE="$PWD/platform-engineering/0-docker/work/site"
+```
+
+**Result**
+
+```text
+No terminal output.
+```
+
+**Command**
+
+```bash
+docker run -d --name course-site -p 8885:80 -v "$SITE":/usr/share/nginx/html:ro nginx:1.28.0-alpine
+```
+
+**Result**
+
+```text
 fc39d0c16f6123ab51dd5e8dde2a061dcf2e74622bf8860157337c97d478bd07
-$ curl -s --retry 5 --retry-all-errors --retry-delay 1 http://host.docker.internal:8885/
+```
+
+**Command**
+
+```bash
+curl -s --retry 5 --retry-all-errors --retry-delay 1 http://host.docker.internal:8885/
+```
+
+**Result**
+
+```text
 <h1>from the repo</h1>
+```
 
-$ echo '<h1>changed in the toolbox</h1>' > "$SITE/index.html"; curl -s http://host.docker.internal:8885/
+**Command**
+
+```bash
+echo '<h1>changed in the toolbox</h1>' > "$SITE/index.html"; curl -s http://host.docker.internal:8885/
+```
+
+**Result**
+
+```text
 <h1>changed in the toolbox</h1>
+```
 
-$ docker exec course-site touch /usr/share/nginx/html/new.txt
+**Command**
+
+```bash
+docker exec course-site touch /usr/share/nginx/html/new.txt
+```
+
+**Result**
+
+```text
 touch: /usr/share/nginx/html/new.txt: Read-only file system
+```
 
-$ docker run --rm -v "$SITE":/site alpine:3.22.2 sh -c 'echo from-a-container > /site/c.txt; ls -ln /site'
+**Command**
+
+```bash
+docker run --rm -v "$SITE":/site alpine:3.22.2 sh -c 'echo from-a-container > /site/c.txt; ls -ln /site'
+```
+
+**Result**
+
+```text
 total 8
 -rw-r--r--    1 0        0               17 Nov 21 15:57 c.txt
 -rw-rw-rw-    1 0        0               32 Nov 21 15:57 index.html
-$ ls -ln "$SITE"
+```
+
+**Command**
+
+```bash
+ls -ln "$SITE"
+```
+
+**Result**
+
+```text
 total 8
 -rw-r--r-- 1 501 20 17 Nov 21 15:57 c.txt
 -rw-rw-rw- 1 501 20 32 Nov 21 15:57 index.html
+```
 
-$ docker run --rm --mount type=bind,src=/home/lab/not-on-the-host,dst=/x alpine:3.22.2 true
+**Command**
+
+```bash
+docker run --rm --mount type=bind,src=/home/lab/not-on-the-host,dst=/x alpine:3.22.2 true
+```
+
+**Result**
+
+```text
 docker: Error response from daemon: invalid mount config for type "bind": bind source path does not exist: /home/lab/not-on-the-host.
 See 'docker run --help'.
 ```
 
 **What you should see.**
 
-1. nginx serves the file from the repo, and an edit in the toolbox shows up at once, with no rebuild and no restart, which is why developers bind-mount source code.
-2. `:ro` makes the mount read-only for the container, so `touch` fails with `Read-only file system`, while the toolbox still writes to the folder.
-3. A file written by root in a container shows up in the folder. On a Mac, `ls -ln` in the container shows owner `0` while the toolbox shows your own user ID, `501` in the test run, because OrbStack's file share maps owners between macOS and the VM. On a Linux Docker host there's no mapping, so the file belongs to root on the host too, and your own user then needs `sudo` to edit or delete it, a classic annoyance on Linux build servers.
-4. The last command fails with `bind source path does not exist`, because `/home/lab` exists only inside the toolbox. The engine looks the path up on the Docker host, which is why the steps use `$PWD`, the repo path that both sides share.
+1. nginx serves the repository file. Editing it in the toolbox changes the page immediately, without rebuilding or restarting the container.
+2. `:ro` makes the mount read-only inside the container. The container cannot create a file there, but the toolbox can still edit the host folder.
+3. The second container writes a file as root. On a Mac, OrbStack maps the container's owner ID to the Mac user ID; in the recorded run, these appear as `0` and `501`. On Linux, root ownership is preserved on the host, so the ordinary user may need `sudo` to edit or delete the file.
+4. The final command fails because `/home/lab` exists only inside the toolbox, not on the Docker host. The engine resolves the bind source on its own host, so the lab uses `$PWD`, a path available to both.
 
 ### 3. A volume copies the image's files, a bind mount hides them
 
-```console
-$ docker run --rm -v course-html:/usr/share/nginx/html nginx:1.28.0-alpine ls /usr/share/nginx/html
+**Command**
+
+```bash
+docker run --rm -v course-html:/usr/share/nginx/html nginx:1.28.0-alpine ls /usr/share/nginx/html
+```
+
+**Result**
+
+```text
 50x.html
 index.html
+```
 
-$ mkdir -p platform-engineering/0-docker/work/empty
-$ docker run --rm -v "$PWD/platform-engineering/0-docker/work/empty":/usr/share/nginx/html nginx:1.28.0-alpine ls -A /usr/share/nginx/html | wc -l
+**Command**
+
+```bash
+mkdir -p platform-engineering/0-docker/work/empty
+```
+
+**Result**
+
+```text
+No terminal output.
+```
+
+**Command**
+
+```bash
+docker run --rm -v "$PWD/platform-engineering/0-docker/work/empty":/usr/share/nginx/html nginx:1.28.0-alpine ls -A /usr/share/nginx/html | wc -l
+```
+
+**Result**
+
+```text
 0
 ```
 
-**What you should see.** The new, empty volume `course-html` shows nginx's two default pages, because Docker copied the image's files into it on the first mount. The empty bind mount shows zero files: it hides the image's folder completely. Docker created `course-html` on first use, without `docker volume create`, which is easy to do by accident with a typo in a volume name.
+**What you should see.** The first mount creates the empty volume `course-html`, and Docker copies nginx's two default pages into it. The empty bind mount hides the image's directory and shows no files. Docker creates a missing named volume automatically, so a typo in a volume name can create an unintended volume.
 
 ### 4. tmpfs: in memory, with a size limit
 
-```console
-$ docker run --rm --tmpfs /scratch:size=16m alpine:3.22.2 sh -c 'df -h /scratch | tail -1; dd if=/dev/zero of=/scratch/f bs=1M count=20 2>&1 | head -1'
+**Command**
+
+```bash
+docker run --rm --tmpfs /scratch:size=16m alpine:3.22.2 sh -c 'df -h /scratch | tail -1; dd if=/dev/zero of=/scratch/f bs=1M count=20 2>&1 | head -1'
+```
+
+**Result**
+
+```text
 tmpfs                    16.0M         0     16.0M   0% /scratch
 dd: error writing '/scratch/f': No space left on device
+```
 
-$ docker run -d --name course-tmp --tmpfs /scratch alpine:3.22.2 sleep 600
+**Command**
+
+```bash
+docker run -d --name course-tmp --tmpfs /scratch alpine:3.22.2 sleep 600
+```
+
+**Result**
+
+```text
 3b7908068ed41d1100e66aea14c5e5813bd123a58b6bfa804cdad9cebd2f7c36
-$ docker exec course-tmp sh -c 'echo temp > /scratch/t.txt; echo kept > /kept.txt'
-$ docker restart course-tmp
+```
+
+**Command**
+
+```bash
+docker exec course-tmp sh -c 'echo temp > /scratch/t.txt; echo kept > /kept.txt'
+```
+
+**Result**
+
+```text
+No terminal output.
+```
+
+**Command**
+
+```bash
+docker restart course-tmp
+```
+
+**Result**
+
+```text
 course-tmp
-$ docker exec course-tmp sh -c 'ls /scratch; cat /kept.txt'
+```
+
+**Command**
+
+```bash
+docker exec course-tmp sh -c 'ls /scratch; cat /kept.txt'
+```
+
+**Result**
+
+```text
 kept
 ```
 
-**What you should see.** The tmpfs reports a size of 16 MB, and writing 20 MB stops with `No space left on device`, so a runaway temporary file never fills the host's disk. After a restart, the tmpfs is empty while the file in the writable layer survives: tmpfs lasts only as long as the container runs, the writable layer as long as the container exists.
+**What you should see.** The tmpfs has a 16 MB limit, so the attempt to write 20 MB fails with `No space left on device`. After the restart, `/scratch` is empty, but the file in the writable layer remains. tmpfs lasts only while the container runs; its writable layer lasts until the container is removed.
 
 ### 5. A non-root app and the owner of a volume
 
-Module 0.2 built an image that runs as user 65532. A fresh volume belongs to root, which bites every app that dropped root, as it should.
+Module 0.2 built an image that runs as user 65532. Fresh volumes are owned by root, so a non-root app may not be able to write to one.
 
 <!-- fails-ok -->
-```console
-$ docker run --rm --user 1000 -v course-data:/data alpine:3.22.2 touch /data/x
+
+**Command**
+
+```bash
+docker run --rm --user 1000 -v course-data:/data alpine:3.22.2 touch /data/x
+```
+
+**Result**
+
+```text
 touch: /data/x: Permission denied
+```
 
-$ printf 'FROM alpine:3.22.2\nLABEL lab.course=docker\nRUN mkdir /data && chown 1000:1000 /data\nUSER 1000\n' | docker build -q -t course/owner:1 -
+**Command**
+
+```bash
+printf 'FROM alpine:3.22.2\nLABEL lab.course=docker\nRUN mkdir /data && chown 1000:1000 /data\nUSER 1000\n' | docker build -q -t course/owner:1 -
+```
+
+**Result**
+
+```text
 sha256:92fd9aca69190855175cbe06f8f62f227d1d43ddc0a47774f22ffa1a85b2253d
+```
 
-$ docker run --rm -v course-owned:/data course/owner:1 sh -c 'touch /data/x && ls -ln /data'
+**Command**
+
+```bash
+docker run --rm -v course-owned:/data course/owner:1 sh -c 'touch /data/x && ls -ln /data'
+```
+
+**Result**
+
+```text
 total 0
 -rw-r--r--    1 1000     0                0 Nov 21 15:57 x
 ```
 
-**What you should see.** As user 1000, writing into `course-data` fails with `Permission denied`, because the volume's folder belongs to root. The image `course/owner:1` creates `/data` and gives it to user 1000, and when a new, empty volume mounts there, Docker copies that owner along with the folder, so the app writes without any `chmod` at run time. That's the standard fix: prepare the mount point in the image, owned by the user the app runs as.
+**What you should see.** User 1000 cannot write to `course-data`, whose directory belongs to root. The `course/owner:1` image creates `/data` and assigns it to user 1000. When a new volume is mounted there, Docker copies that ownership into the volume, so the app can write without changing permissions at run time. Set the mount directory's owner in the image to match the app's user.
 
 ### 6. Compose: volumes in a project
 
-Module 0.3 used the volume `data`, which Compose named `course-compose_data` after the project. Compose labels the volumes it creates, so you find them again by project:
+In module 0.3, Compose named the `data` volume `course-compose_data` using the project name. Compose also labels project volumes, which makes them easy to list:
 
-```console
-$ docker volume create --label com.docker.compose.project=course-demo course-demo_data
-course-demo_data
-$ docker volume ls --filter label=com.docker.compose.project=course-demo --format '{{.Name}}'
+**Command**
+
+```bash
+docker volume create --label com.docker.compose.project=course-demo course-demo_data
+```
+
+**Result**
+
+```text
 course-demo_data
 ```
 
-**What you should see.** The volume appears under its project. `docker compose down -v` removes exactly the volumes with its project's label and nothing else, which is why removing a project never touches another project's data.
+**Command**
+
+```bash
+docker volume ls --filter label=com.docker.compose.project=course-demo --format '{{.Name}}'
+```
+
+**Result**
+
+```text
+course-demo_data
+```
+
+**What you should see.** The volume has the `course-demo` project label. Compose uses its project label to select volumes for `down -v`, rather than removing volumes owned by other projects.
 
 ### 7. Back up a volume and restore it
 
-A volume has no "export" command, so a throwaway container mounts it next to a bind mount and archives it.
+A volume has no direct export command. This temporary container mounts the volume and a host folder, then writes a tar archive into that folder.
 
-```console
-$ BK="$PWD/platform-engineering/0-docker/work/backup"; mkdir -p "$BK"
-$ docker run --rm -v course-data:/data:ro -v "$BK":/backup alpine:3.22.2 tar czf /backup/course-data.tgz -C /data .
-$ tar tzf "$BK/course-data.tgz"
+**Command**
+
+```bash
+BK="$PWD/platform-engineering/0-docker/work/backup"; mkdir -p "$BK"
+```
+
+**Result**
+
+```text
+No terminal output.
+```
+
+**Command**
+
+```bash
+docker run --rm -v course-data:/data:ro -v "$BK":/backup alpine:3.22.2 tar czf /backup/course-data.tgz -C /data .
+```
+
+**Result**
+
+```text
+No terminal output.
+```
+
+**Command**
+
+```bash
+tar tzf "$BK/course-data.tgz"
+```
+
+**Result**
+
+```text
 ./
 ./note.txt
+```
 
-$ docker volume create course-restored
+**Command**
+
+```bash
+docker volume create course-restored
+```
+
+**Result**
+
+```text
 course-restored
-$ docker run --rm -v course-restored:/data -v "$BK":/backup:ro alpine:3.22.2 tar xzf /backup/course-data.tgz -C /data
-$ docker run --rm -v course-restored:/data alpine:3.22.2 cat /data/note.txt
+```
+
+**Command**
+
+```bash
+docker run --rm -v course-restored:/data -v "$BK":/backup:ro alpine:3.22.2 tar xzf /backup/course-data.tgz -C /data
+```
+
+**Result**
+
+```text
+No terminal output.
+```
+
+**Command**
+
+```bash
+docker run --rm -v course-restored:/data alpine:3.22.2 cat /data/note.txt
+```
+
+**Result**
+
+```text
 saved at 15:57:21
 ```
 
-**What you should see.** The archive holds `note.txt`, and the new volume `course-restored` gives back the same note from step 1. Mount the source volume read-only, as here, and stop the app first for databases, because a copy of files that a database is writing may be inconsistent; databases offer their own dump commands for live backups.
+**What you should see.** The archive contains `note.txt`, and `course-restored` contains the same note after restore. The source is mounted read-only. For a database, stop writes before copying its files; a live file copy may be inconsistent. Use the database's dump tool for a consistent live backup.
 
 ## Tasks
 
 ### Task 0.4.1: keep Redis's data across a new container
 
-```console
-$ ./lab.sh task setup 0.4.1
+**Command**
+
+```bash
+./lab.sh task setup 0.4.1
+```
+
+**Result**
+
+```text
 == setup task 0.4.1
 No container course-task-redis and no volume course-task-redisdata exist.
 ```
@@ -217,12 +537,39 @@ No container course-task-redis and no volume course-task-redisdata exist.
 <details>
 <summary>Solution</summary>
 
-```console
-$ docker run -d --name course-task-redis -v course-task-redisdata:/data redis:8.2.2-alpine
+**Command**
+
+```bash
+docker run -d --name course-task-redis -v course-task-redisdata:/data redis:8.2.2-alpine
+```
+
+**Result**
+
+```text
 77e572a0d7d8feb9a6ab33f990707bd46cfe81716019113f5786ceebdf758b01
-$ sleep 2; docker exec course-task-redis redis-cli set course docker
+```
+
+**Command**
+
+```bash
+sleep 2; docker exec course-task-redis redis-cli set course docker
+```
+
+**Result**
+
+```text
 OK
-$ docker exec course-task-redis redis-cli save
+```
+
+**Command**
+
+```bash
+docker exec course-task-redis redis-cli save
+```
+
+**Result**
+
+```text
 OK
 ```
 
@@ -230,8 +577,15 @@ OK
 
 </details>
 
-```console
-$ ./lab.sh task check 0.4.1
+**Command**
+
+```bash
+./lab.sh task check 0.4.1
+```
+
+**Result**
+
+```text
 == check task 0.4.1
   PASS  course-task-redis runs redis:8.2.2-alpine
   PASS  /data is the named volume course-task-redisdata
@@ -242,8 +596,15 @@ $ ./lab.sh task check 0.4.1
 
 ### Task 0.4.2: let a non-root app write to a fresh volume
 
-```console
-$ ./lab.sh task setup 0.4.2
+**Command**
+
+```bash
+./lab.sh task setup 0.4.2
+```
+
+**Result**
+
+```text
 == setup task 0.4.2
 With a fresh volume, course/task-writer:1 fails:
 sh: can't create /data/out.txt: Permission denied
@@ -256,23 +617,68 @@ sh: can't create /data/out.txt: Permission denied
 
 Create `/data` in the image and give it to user 1000 before `USER`; a new volume copies that owner.
 
-```console
-$ cat platform-engineering/0-docker/work/task-0.4.2/Dockerfile
+**Command**
+
+```bash
+cat platform-engineering/0-docker/work/task-0.4.2/Dockerfile
+```
+
+**Result**
+
+```text
 FROM alpine:3.22.2
 LABEL lab.course=docker
 USER 1000
 CMD ["sh", "-c", "date > /data/out.txt && echo wrote /data/out.txt"]
-$ printf 'FROM alpine:3.22.2\nLABEL lab.course=docker\nRUN mkdir -p /data && chown 1000:1000 /data\nUSER 1000\nCMD ["sh", "-c", "date > /data/out.txt && echo wrote /data/out.txt"]\n' > platform-engineering/0-docker/work/task-0.4.2/Dockerfile
-$ docker build -q -t course/task-writer:2 platform-engineering/0-docker/work/task-0.4.2
+```
+
+**Command**
+
+```bash
+printf 'FROM alpine:3.22.2\nLABEL lab.course=docker\nRUN mkdir -p /data && chown 1000:1000 /data\nUSER 1000\nCMD ["sh", "-c", "date > /data/out.txt && echo wrote /data/out.txt"]\n' > platform-engineering/0-docker/work/task-0.4.2/Dockerfile
+```
+
+**Result**
+
+```text
+No terminal output.
+```
+
+**Command**
+
+```bash
+docker build -q -t course/task-writer:2 platform-engineering/0-docker/work/task-0.4.2
+```
+
+**Result**
+
+```text
 sha256:c3e4a944b03b3c3a7494220f742768f64b8caa4479fe65a4d6defcad1d44d068
-$ docker run --name course-task-writer -v course-task-out:/data course/task-writer:2
+```
+
+**Command**
+
+```bash
+docker run --name course-task-writer -v course-task-out:/data course/task-writer:2
+```
+
+**Result**
+
+```text
 wrote /data/out.txt
 ```
 
 </details>
 
-```console
-$ ./lab.sh task check 0.4.2
+**Command**
+
+```bash
+./lab.sh task check 0.4.2
+```
+
+**Result**
+
+```text
 == check task 0.4.2
   PASS  image course/task-writer:2 runs as user 1000
   PASS  course-task-writer ran course/task-writer:2 and exited 0
@@ -283,8 +689,15 @@ $ ./lab.sh task check 0.4.2
 
 ### Task 0.4.3: back up a volume and restore it into another
 
-```console
-$ ./lab.sh task setup 0.4.3
+**Command**
+
+```bash
+./lab.sh task setup 0.4.3
+```
+
+**Result**
+
+```text
 == setup task 0.4.3
 The volume course-task-src holds:
 /data/reports/r1.txt
@@ -298,16 +711,53 @@ The volume course-task-src holds:
 <details>
 <summary>Solution</summary>
 
-```console
-$ T="$PWD/platform-engineering/0-docker/work/task-0.4.3"
-$ docker run --rm -v course-task-src:/data:ro -v "$T":/backup alpine:3.22.2 tar czf /backup/src.tgz -C /data .
-$ docker run --rm -v course-task-copy:/data -v "$T":/backup:ro alpine:3.22.2 tar xzf /backup/src.tgz -C /data
+**Command**
+
+```bash
+T="$PWD/platform-engineering/0-docker/work/task-0.4.3"
+```
+
+**Result**
+
+```text
+No terminal output.
+```
+
+**Command**
+
+```bash
+docker run --rm -v course-task-src:/data:ro -v "$T":/backup alpine:3.22.2 tar czf /backup/src.tgz -C /data .
+```
+
+**Result**
+
+```text
+No terminal output.
+```
+
+**Command**
+
+```bash
+docker run --rm -v course-task-copy:/data -v "$T":/backup:ro alpine:3.22.2 tar xzf /backup/src.tgz -C /data
+```
+
+**Result**
+
+```text
+No terminal output.
 ```
 
 </details>
 
-```console
-$ ./lab.sh task check 0.4.3
+**Command**
+
+```bash
+./lab.sh task check 0.4.3
+```
+
+**Result**
+
+```text
 == check task 0.4.3
   PASS  src.tgz is a gzip tar archive with app.conf
   PASS  the volume course-task-copy exists
@@ -334,10 +784,17 @@ $ ./lab.sh task check 0.4.3
 
 ## Clean up
 
-```console
-$ ./lab.sh reset docker
+**Command**
+
+```bash
+./lab.sh reset docker
+```
+
+**Result**
+
+```text
 Removing the Docker track's containers, networks, volumes and images
 Done. No course containers, networks or volumes are left.
 ```
 
-This removes the containers, every `course-` volume, the `course/owner` image and the work folder with the backup.
+This removes the containers, `course-` volumes, the `course/owner` image and the work folder, including the backup archive.

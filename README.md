@@ -143,7 +143,7 @@ ArgoCD deploys the lab from the `main` branch on GitHub, not from your working c
 
 The course has six tracks. Each one starts on a fresh lab with no other track behind it, and its modules get harder in order, so start at the first module of the track you want and go down its table. A module id joins the track and the module, so module 3.2 is the second module of track 3. If you're new to containers, take track 0 first: it builds the Docker knowledge every other track assumes. The last column says where a module runs: *docker* needs only Docker and the toolbox, *lab* is the k3d lab, *practice* the practice cluster, *VM* the Lima VM, and *AI* means it also calls a language model.
 
-Every module explains one problem and the design that solves it, then gives you commands with the output you should see, then questions with answers, and ends with a clean-up. Run `./lab.sh reset` after each lab module.
+Every module starts with a real problem, explains the idea and mechanism behind the solution, then pairs each copyable command with its result and explains what the result shows. It ends with questions, answers, and cleanup. Run `./lab.sh reset` after each lab module.
 
 ![The six tracks: each starts from the quick start, and its modules run from easy to hard](docs/diagrams/chapters/readme-course-routes.svg)
 

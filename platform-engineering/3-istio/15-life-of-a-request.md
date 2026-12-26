@@ -94,24 +94,58 @@ A refusal at any gate goes straight back to the client, so the API server stores
 
 ### 1. See what kubectl sends, and who you are
 
-```console
-$ kubectl apply -f platform-engineering/manifests/3.15-plain-app.yaml -v=6 2>&1 | grep -oE 'verb="[A-Z]+" url="[^"]*" status="[^"]*"' | grep -v openapi | head -6
+**Command**
+
+```bash
+kubectl apply -f platform-engineering/manifests/3.15-plain-app.yaml -v=6 2>&1 | grep -oE 'verb="[A-Z]+" url="[^"]*" status="[^"]*"' | grep -v openapi | head -6
+```
+
+**Result**
+
+```text
 verb="GET" url="https://0.0.0.0:63077/api/v1/namespaces/course-life" status="404 Not Found"
 verb="POST" url="https://0.0.0.0:63077/api/v1/namespaces?fieldManager=kubectl-client-side-apply&fieldValidation=Strict" status="201 Created"
 verb="GET" url="https://0.0.0.0:63077/apis/apps/v1/namespaces/course-life/deployments/hello" status="404 Not Found"
 verb="GET" url="https://0.0.0.0:63077/api/v1/namespaces/course-life" status="200 OK"
 verb="POST" url="https://0.0.0.0:63077/apis/apps/v1/namespaces/course-life/deployments?fieldManager=kubectl-client-side-apply&fieldValidation=Strict" status="201 Created"
 verb="GET" url="https://0.0.0.0:63077/api/v1/namespaces/course-life/services/hello" status="404 Not Found"
+```
 
-$ kubectl auth whoami
+**Command**
+
+```bash
+kubectl auth whoami
+```
+
+**Result**
+
+```text
 ATTRIBUTE   VALUE
 Username    system:admin
 Groups      [system:masters system:authenticated]
+```
 
-$ kubectl auth can-i create deployments -n course-life
+**Command**
+
+```bash
+kubectl auth can-i create deployments -n course-life
+```
+
+**Result**
+
+```text
 yes
+```
 
-$ kubectl auth can-i create deployments -n course-life --as=system:serviceaccount:shop:frontend
+**Command**
+
+```bash
+kubectl auth can-i create deployments -n course-life --as=system:serviceaccount:shop:frontend
+```
+
+**Result**
+
+```text
 no
 ```
 
@@ -125,9 +159,16 @@ no
 
 ### 2. Watch the controllers hand the work along
 
-```console
-$ kubectl -n course-life get events --sort-by=.firstTimestamp \
+**Command**
+
+```bash
+kubectl -n course-life get events --sort-by=.firstTimestamp \
   -o custom-columns=WHO:.source.component,KIND:.involvedObject.kind,REASON:.reason,MESSAGE:.message | grep -v client
+```
+
+**Result**
+
+```text
 WHO                     KIND         REASON              MESSAGE
 <none>                  Pod          Scheduled           Successfully assigned course-life/hello-76fb6c6b6f-dqlh9 to k3d-k8s-lab-server-0
 replicaset-controller   ReplicaSet   SuccessfulCreate    Created pod: hello-76fb6c6b6f-dqlh9
@@ -138,12 +179,41 @@ kubelet                 Pod          Started             Started container curl
 kubelet                 Pod          Pulled              Container image "nginx:1.27-alpine" already present on machine
 kubelet                 Pod          Created             Created container web
 kubelet                 Pod          Started             Started container web
+```
 
-$ P=$(kubectl -n course-life get pod -l app=hello -o jsonpath='{.items[0].metadata.name}')
-$ kubectl -n course-life get pod $P -o jsonpath='{.metadata.ownerReferences[0].kind}/{.metadata.ownerReferences[0].name}{"\n"}'
+**Command**
+
+```bash
+P=$(kubectl -n course-life get pod -l app=hello -o jsonpath='{.items[0].metadata.name}')
+```
+
+**Result**
+
+```text
+No output.
+```
+
+**Command**
+
+```bash
+kubectl -n course-life get pod $P -o jsonpath='{.metadata.ownerReferences[0].kind}/{.metadata.ownerReferences[0].name}{"\n"}'
+```
+
+**Result**
+
+```text
 ReplicaSet/hello-76fb6c6b6f
+```
 
-$ kubectl -n course-life get pod $P -o jsonpath='{range .status.conditions[*]}{.type}={.lastTransitionTime}{"\n"}{end}'
+**Command**
+
+```bash
+kubectl -n course-life get pod $P -o jsonpath='{range .status.conditions[*]}{.type}={.lastTransitionTime}{"\n"}{end}'
+```
+
+**Result**
+
+```text
 PodReadyToStartContainers=2026-11-14T22:54:00Z
 Initialized=2026-11-14T22:53:59Z
 Ready=2026-11-14T22:54:00Z
@@ -170,8 +240,15 @@ The pod's conditions run from `PodScheduled` to `Ready` in about a second, becau
 
 Controllers don't ask the API server "anything new?" every second, because they open a watch and wait for changes, and you open the same kind of watch here.
 
-```console
-$ kubectl get --raw "/api/v1/namespaces/course-life/pods?watch=1&timeoutSeconds=3&labelSelector=app%3Dhello"
+**Command**
+
+```bash
+kubectl get --raw "/api/v1/namespaces/course-life/pods?watch=1&timeoutSeconds=3&labelSelector=app%3Dhello"
+```
+
+**Result**
+
+```text
 {"type":"ADDED","object":{"kind":"Pod","apiVersion":"v1","metadata":{"name":"hello-76fb6c6b6f-dqlh9","generateName":"hello-76fb6c6b6f-","namespace":"course-life","uid":"105ada5b-5707-4b5f-86ba-6a4ae90615e5","resourceVersion":"148280","creationTimestamp":"2026-11-14T22:53:59Z",
 ...
 ```
@@ -184,19 +261,53 @@ Controllers hold a watch like this open all the time, so when something changes,
 
 The scheduler's job is to find a node with room for each new pod, so to see how it decides, you give it two pods that fit nowhere: one asks for far too much memory, and one asks for a node label that doesn't exist.
 
-```console
-$ kubectl -n course-life run greedy --image=nginx:1.27-alpine \
+**Command**
+
+```bash
+kubectl -n course-life run greedy --image=nginx:1.27-alpine \
   --overrides='{"spec":{"containers":[{"name":"greedy","image":"nginx:1.27-alpine","resources":{"requests":{"memory":"64Gi"}}}]}}'
+```
+
+**Result**
+
+```text
 pod/greedy created
+```
 
-$ kubectl -n course-life run picky --image=nginx:1.27-alpine --overrides='{"spec":{"nodeSelector":{"disktype":"ssd"}}}'
+**Command**
+
+```bash
+kubectl -n course-life run picky --image=nginx:1.27-alpine --overrides='{"spec":{"nodeSelector":{"disktype":"ssd"}}}'
+```
+
+**Result**
+
+```text
 pod/picky created
+```
 
-$ sleep 5; kubectl -n course-life get events --field-selector reason=FailedScheduling -o jsonpath='{range .items[*]}{.message}{"\n"}{end}'
+**Command**
+
+```bash
+sleep 5; kubectl -n course-life get events --field-selector reason=FailedScheduling -o jsonpath='{range .items[*]}{.message}{"\n"}{end}'
+```
+
+**Result**
+
+```text
 0/1 nodes are available: 1 Insufficient memory. preemption: 0/1 nodes are available: 1 No preemption victims found for incoming pod.
 0/1 nodes are available: 1 node(s) didn't match Pod's node affinity/selector. preemption: 0/1 nodes are available: 1 Preemption is not helpful for scheduling.
+```
 
-$ kubectl describe node k3d-k8s-lab-server-0 | grep -A6 "Allocated resources"
+**Command**
+
+```bash
+kubectl describe node k3d-k8s-lab-server-0 | grep -A6 "Allocated resources"
+```
+
+**Result**
+
+```text
 Allocated resources:
   (Total limits may be over 100 percent, i.e., overcommitted.)
   Resource           Requests      Limits
@@ -204,8 +315,17 @@ Allocated resources:
   cpu                1560m (10%)   15350m (102%)
   memory             3284Mi (27%)  10506Mi (87%)
   ephemeral-storage  0 (0%)        0 (0%)
+```
 
-$ kubectl -n course-life delete pod greedy picky
+**Command**
+
+```bash
+kubectl -n course-life delete pod greedy picky
+```
+
+**Result**
+
+```text
 pod "greedy" deleted
 pod "picky" deleted
 ```
@@ -229,11 +349,27 @@ Now look at the node's allocations. A pod states two amounts: its *request* is w
 
 Admission is the API server's last check before storage, so here you send two broken objects and watch two different checkers refuse them.
 
-```console
-$ kubectl -n course-life create deployment bad --image=nginx:1.27-alpine --replicas=-1 --dry-run=client -o yaml | kubectl apply -f -
-The Deployment "bad" is invalid: spec.replicas: Invalid value: -1: must be greater than or equal to 0
+**Command**
 
-$ printf 'apiVersion: security.istio.io/v1\nkind: AuthorizationPolicy\nmetadata:\n  name: broken\n  namespace: course-life\nspec:\n  rules:\n  - when:\n    - key: request.colour\n      values: ["blue"]\n' | kubectl apply -f -
+```bash
+kubectl -n course-life create deployment bad --image=nginx:1.27-alpine --replicas=-1 --dry-run=client -o yaml | kubectl apply -f -
+```
+
+**Result**
+
+```text
+The Deployment "bad" is invalid: spec.replicas: Invalid value: -1: must be greater than or equal to 0
+```
+
+**Command**
+
+```bash
+printf 'apiVersion: security.istio.io/v1\nkind: AuthorizationPolicy\nmetadata:\n  name: broken\n  namespace: course-life\nspec:\n  rules:\n  - when:\n    - key: request.colour\n      values: ["blue"]\n' | kubectl apply -f -
+```
+
+**Result**
+
+```text
 Error from server: error when creating "STDIN": admission webhook "validation.istio.io" denied the request: configuration is invalid: 2 errors occurred:
 	* invalid policy broken.course-life: invalid `value` for `key` request.colour: unknown attribute: request.colour
 	* invalid policy broken.course-life: invalid `notValue` for `key` request.colour: unknown attribute: request.colour
@@ -262,18 +398,43 @@ Three components read that list, each for its own reason:
 - CoreDNS, the cluster's DNS server, answers name lookups for the Service.
 - istiod, Istio's control plane, tells ztunnel and the waypoints, Istio's proxies, about the new address.
 
-```console
-$ docker exec k3d-k8s-lab-server-0 crictl pods --namespace course-life
+**Command**
+
+```bash
+docker exec k3d-k8s-lab-server-0 crictl pods --namespace course-life
+```
+
+**Result**
+
+```text
 POD ID              CREATED             STATE               NAME                      NAMESPACE           ATTEMPT             RUNTIME
 02bfa6f80973d       56 seconds ago      Ready               client-7695f5987b-q9gk6   course-life         0                   (default)
 68644c8d13d7b       56 seconds ago      Ready               hello-76fb6c6b6f-dqlh9    course-life         0                   (default)
+```
 
-$ docker exec k3d-k8s-lab-server-0 ip route
+**Command**
+
+```bash
+docker exec k3d-k8s-lab-server-0 ip route
+```
+
+**Result**
+
+```text
 default via 192.168.107.1 dev eth0
 10.42.0.0/24 dev cni0 proto kernel scope link src 10.42.0.1
 192.168.107.0/24 dev eth0 proto kernel scope link src 192.168.107.2
+```
 
-$ kubectl -n course-life get endpointslice -l kubernetes.io/service-name=hello -o jsonpath='{range .items[*].endpoints[*]}{.addresses[0]} ready={.conditions.ready}{"\n"}{end}'
+**Command**
+
+```bash
+kubectl -n course-life get endpointslice -l kubernetes.io/service-name=hello -o jsonpath='{range .items[*].endpoints[*]}{.addresses[0]} ready={.conditions.ready}{"\n"}{end}'
+```
+
+**Result**
+
+```text
 10.42.0.176 ready=true
 ```
 
@@ -311,26 +472,71 @@ The reply then needs care, because it comes back from the pod's real IP while th
 
 ### 7. Follow one request
 
-```console
-$ kubectl -n course-life exec deploy/client -- cat /etc/resolv.conf
+**Command**
+
+```bash
+kubectl -n course-life exec deploy/client -- cat /etc/resolv.conf
+```
+
+**Result**
+
+```text
 search course-life.svc.cluster.local svc.cluster.local cluster.local
 nameserver 10.43.0.10
 options ndots:5
+```
 
-$ kubectl -n course-life exec deploy/client -- curl -sv -o /dev/null http://hello 2>&1 | grep -E "Trying|Connected|< HTTP"
+**Command**
+
+```bash
+kubectl -n course-life exec deploy/client -- curl -sv -o /dev/null http://hello 2>&1 | grep -E "Trying|Connected|< HTTP"
+```
+
+**Result**
+
+```text
 *   Trying 10.43.36.121:80...
 * Connected to hello (10.43.36.121) port 80
 < HTTP/1.1 200 OK
+```
 
-$ SVCIP=$(kubectl -n course-life get svc hello -o jsonpath='{.spec.clusterIP}')
-$ docker exec k3d-k8s-lab-server-0 sh -c "iptables-save -t nat | grep course-life/hello"
+**Command**
+
+```bash
+SVCIP=$(kubectl -n course-life get svc hello -o jsonpath='{.spec.clusterIP}')
+```
+
+**Result**
+
+```text
+No output.
+```
+
+**Command**
+
+```bash
+docker exec k3d-k8s-lab-server-0 sh -c "iptables-save -t nat | grep course-life/hello"
+```
+
+**Result**
+
+```text
 -A KUBE-SEP-YAZKFCYBLKU7OJFH -s 10.42.0.176/32 -m comment --comment "course-life/hello:http" -j KUBE-MARK-MASQ
 -A KUBE-SEP-YAZKFCYBLKU7OJFH -p tcp -m comment --comment "course-life/hello:http" -m tcp -j DNAT --to-destination 10.42.0.176:80
 -A KUBE-SERVICES -d 10.43.36.121/32 -p tcp -m comment --comment "course-life/hello:http cluster IP" -m tcp --dport 80 -j KUBE-SVC-KJCWZC573JCB7P23
 -A KUBE-SVC-KJCWZC573JCB7P23 ! -s 10.42.0.0/16 -d 10.43.36.121/32 -p tcp -m comment --comment "course-life/hello:http cluster IP" -m tcp --dport 80 -j KUBE-MARK-MASQ
 -A KUBE-SVC-KJCWZC573JCB7P23 -m comment --comment "course-life/hello:http -> 10.42.0.176:80" -j KUBE-SEP-YAZKFCYBLKU7OJFH
+```
 
-$ docker exec k3d-k8s-lab-server-0 conntrack -L -d $SVCIP 2>/dev/null
+**Command**
+
+```bash
+docker exec k3d-k8s-lab-server-0 conntrack -L -d $SVCIP 2>/dev/null
+```
+
+**Result**
+
+```text
 tcp      6 119 TIME_WAIT src=10.42.0.177 dst=10.43.36.121 sport=56598 dport=80 src=10.42.0.176 dst=10.42.0.177 sport=80 dport=56598 [ASSURED] mark=0 use=1
 ```
 
@@ -410,38 +616,110 @@ Each end's certificate names its service account in a standard form, a SPIFFE ID
 
 Your Mac sits outside the cluster, so the request first has to reach the gateway pod inside it, through two forwarders and two kernel rewrites, before any Istio component takes part.
 
-```console
-$ docker port k3d-k8s-lab-serverlb
+**Command**
+
+```bash
+docker port k3d-k8s-lab-serverlb
+```
+
+**Result**
+
+```text
 6443/tcp -> 0.0.0.0:63077
 8080/tcp -> 0.0.0.0:8080
 8080/tcp -> [::]:8080
 8443/tcp -> 0.0.0.0:8443
 8443/tcp -> [::]:8443
+```
 
-$ docker exec k3d-k8s-lab-serverlb grep -A3 "upstream 8080_tcp" /etc/nginx/nginx.conf
+**Command**
+
+```bash
+docker exec k3d-k8s-lab-serverlb grep -A3 "upstream 8080_tcp" /etc/nginx/nginx.conf
+```
+
+**Result**
+
+```text
   upstream 8080_tcp {
     server k3d-k8s-lab-server-0:8080 max_fails=1 fail_timeout=10s;
   }
+```
 
-$ kubectl -n shop-ingress get svc shop-gateway-istio
+**Command**
+
+```bash
+kubectl -n shop-ingress get svc shop-gateway-istio
+```
+
+**Result**
+
+```text
 NAME                 TYPE           CLUSTER-IP     EXTERNAL-IP     PORT(S)                          AGE
 shop-gateway-istio   LoadBalancer   10.43.62.182   192.168.107.2   15021:32050/TCP,8080:30297/TCP   34h
+```
 
-$ docker exec k3d-k8s-lab-server-0 iptables -t nat -S PREROUTING
+**Command**
+
+```bash
+docker exec k3d-k8s-lab-server-0 iptables -t nat -S PREROUTING
+```
+
+**Result**
+
+```text
 -P PREROUTING ACCEPT
 -A PREROUTING -m comment --comment "kubernetes service portals" -j KUBE-SERVICES
 -A PREROUTING -d 192.168.107.1/32 -j DOCKER_OUTPUT
 -A PREROUTING -m addrtype --dst-type LOCAL -j CNI-HOSTPORT-DNAT
+```
 
-$ curl -s -o /dev/null localhost:8080/
-$ docker exec k3d-k8s-lab-server-0 sh -c 'iptables -t nat -L -v -n | grep -E "shop-gateway-istio:http loadbalancer IP|DNAT .*dpt:8080 to:"'
+**Command**
+
+```bash
+curl -s -o /dev/null localhost:8080/
+```
+
+**Result**
+
+```text
+No output.
+```
+
+**Command**
+
+```bash
+docker exec k3d-k8s-lab-server-0 sh -c 'iptables -t nat -L -v -n | grep -E "shop-gateway-istio:http loadbalancer IP|DNAT .*dpt:8080 to:"'
+```
+
+**Result**
+
+```text
     0     0 DNAT       6    --  *      *       0.0.0.0/0            0.0.0.0/0            tcp dpt:8080 to:10.42.0.103:8080
     1    60 KUBE-EXT-EIP2LX4U67RPLA5V  6    --  *      *       0.0.0.0/0            192.168.107.2        /* shop-ingress/shop-gateway-istio:http loadbalancer IP */ tcp dpt:8080
+```
 
-$ docker exec k3d-k8s-lab-server-0 conntrack -L -p tcp -d 192.168.107.2 --dport 8080 2>/dev/null | head -1
+**Command**
+
+```bash
+docker exec k3d-k8s-lab-server-0 conntrack -L -p tcp -d 192.168.107.2 --dport 8080 2>/dev/null | head -1
+```
+
+**Result**
+
+```text
 tcp      6 119 TIME_WAIT src=192.168.107.3 dst=192.168.107.2 sport=40124 dport=8080 src=10.42.0.172 dst=10.42.0.1 sport=8080 dport=36112 [ASSURED] mark=0 use=1
+```
 
-$ kubectl -n shop-ingress get pod -l gateway.networking.k8s.io/gateway-name=shop-gateway -o wide
+**Command**
+
+```bash
+kubectl -n shop-ingress get pod -l gateway.networking.k8s.io/gateway-name=shop-gateway -o wide
+```
+
+**Result**
+
+```text
 NAME                                  READY   STATUS    RESTARTS   AGE    IP            NODE                   NOMINATED NODE   READINESS GATES
 shop-gateway-istio-858774d7cd-5k8bl   1/1     Running   0          113s   10.42.0.172   k3d-k8s-lab-server-0   <none>           <none>
 ```
@@ -480,17 +758,53 @@ So the gateway pod sees a plain TCP connection from the node. The SNAT makes the
 
 The gateway is the shop's front door, an Envoy proxy that reads HTTP, decides which app gets the request, and opens an encrypted tunnel to that app.
 
-```console
-$ GW=$(kubectl -n shop-ingress get pod -l gateway.networking.k8s.io/gateway-name=shop-gateway -o name)
-$ istioctl proxy-config routes $GW -n shop-ingress | head -3
+**Command**
+
+```bash
+GW=$(kubectl -n shop-ingress get pod -l gateway.networking.k8s.io/gateway-name=shop-gateway -o name)
+```
+
+**Result**
+
+```text
+No output.
+```
+
+**Command**
+
+```bash
+istioctl proxy-config routes $GW -n shop-ingress | head -3
+```
+
+**Result**
+
+```text
 NAME          VHOST NAME     DOMAINS     MATCH                  VIRTUAL SERVICE
 http.8080     *:8080         *           /*                     frontend-0-istio-autogenerated-k8s-gateway.shop
               backend        *           /healthz/ready*
+```
 
-$ istioctl proxy-config endpoints $GW -n shop-ingress | grep frontend
+**Command**
+
+```bash
+istioctl proxy-config endpoints $GW -n shop-ingress | grep frontend
+```
+
+**Result**
+
+```text
 envoy://connect_originate/10.42.0.42:3000               HEALTHY     OK                outbound|3000||frontend.shop.svc.cluster.local
+```
 
-$ kubectl get ns shop-ingress shop -L istio.io/dataplane-mode
+**Command**
+
+```bash
+kubectl get ns shop-ingress shop -L istio.io/dataplane-mode
+```
+
+**Result**
+
+```text
 NAME           STATUS   AGE   DATAPLANE-MODE
 shop-ingress   Active   34h
 shop           Active   34h   ambient
@@ -506,17 +820,55 @@ shop           Active   34h   ambient
 
 Something must decrypt the tunnel before the app sees the bytes, and in ambient mode that job belongs to ztunnel, a small proxy, one per node, that handles encryption and identity for every pod on its node. Surprisingly, the tunnel ends inside the frontend pod rather than inside ztunnel's own pod, and this step shows how.
 
-```console
-$ CID=$(docker exec k3d-k8s-lab-server-0 crictl ps --name frontend -q | head -1)
-$ PID=$(docker exec k3d-k8s-lab-server-0 crictl inspect --output go-template --template '{{.info.pid}}' $CID)
-$ docker exec k3d-k8s-lab-server-0 nsenter -t $PID -n iptables-save | grep -E "REDIRECT|15008"
+**Command**
+
+```bash
+CID=$(docker exec k3d-k8s-lab-server-0 crictl ps --name frontend -q | head -1)
+```
+
+**Result**
+
+```text
+No output.
+```
+
+**Command**
+
+```bash
+PID=$(docker exec k3d-k8s-lab-server-0 crictl inspect --output go-template --template '{{.info.pid}}' $CID)
+```
+
+**Result**
+
+```text
+No output.
+```
+
+**Command**
+
+```bash
+docker exec k3d-k8s-lab-server-0 nsenter -t $PID -n iptables-save | grep -E "REDIRECT|15008"
+```
+
+**Result**
+
+```text
 -A ISTIO_OUTPUT ! -o lo -p udp -m mark ! --mark 0x539/0xfff -m udp --dport 53 -j REDIRECT --to-ports 15053
 -A ISTIO_OUTPUT ! -d 127.0.0.1/32 -p tcp -m tcp --dport 53 -m mark ! --mark 0x539/0xfff -j REDIRECT --to-ports 15053
 -A ISTIO_OUTPUT ! -d 127.0.0.1/32 -p tcp -m mark ! --mark 0x539/0xfff -j REDIRECT --to-ports 15001
 -A ISTIO_PRERT ! -d 127.0.0.1/32 -p tcp -m tcp ! --dport 15008 -m mark ! --mark 0x539/0xfff -j REDIRECT --to-ports 15006
+```
 
-$ docker exec k3d-k8s-lab-server-0 sh -c "cat /proc/$PID/net/tcp /proc/$PID/net/tcp6" \
+**Command**
+
+```bash
+docker exec k3d-k8s-lab-server-0 sh -c "cat /proc/$PID/net/tcp /proc/$PID/net/tcp6" \
   | python3 -c 'import sys; print(sorted({int(l.split()[1].split(":")[1],16) for l in sys.stdin if len(l.split())>3 and l.split()[3]=="0A"}))'
+```
+
+**Result**
+
+```json
 [3000, 15001, 15006, 15008, 15053]
 ```
 
@@ -550,10 +902,17 @@ The frontend app knows nothing about the mesh and opens `http://backend.shop.svc
 
 Each hop has its own tunnel with two identities, the caller's and the receiver's, and ztunnel's log records them.
 
-```console
-$ kubectl -n istio-system logs ds/ztunnel --since=60m | grep 'connection complete' \
+**Command**
+
+```bash
+kubectl -n istio-system logs ds/ztunnel --since=60m | grep 'connection complete' \
   | grep -E 'src.workload="(shop-gateway|frontend|waypoint|backend)' \
   | grep -oE '(src\.identity|dst\.identity|dst\.hbone_addr)=[^ ]+' | paste - - - | sort -u | head -8
+```
+
+**Result**
+
+```text
 src.identity="spiffe://cluster.local/ns/shop-ingress/sa/shop-gateway-istio"	dst.hbone_addr=10.42.0.37:4317	dst.identity="spiffe://cluster.local/ns/observability/sa/jaeger"
 src.identity="spiffe://cluster.local/ns/shop-ingress/sa/shop-gateway-istio"	dst.hbone_addr=10.42.0.42:3000	dst.identity="spiffe://cluster.local/ns/shop/sa/frontend"
 src.identity="spiffe://cluster.local/ns/shop/sa/backend"	dst.hbone_addr=10.42.0.37:4318	dst.identity="spiffe://cluster.local/ns/observability/sa/jaeger"
@@ -562,8 +921,17 @@ src.identity="spiffe://cluster.local/ns/shop/sa/frontend"	dst.hbone_addr=10.43.2
 src.identity="spiffe://cluster.local/ns/shop/sa/waypoint"	dst.hbone_addr=10.42.0.150:8000	dst.identity="spiffe://cluster.local/ns/shop/sa/backend"
 src.identity="spiffe://cluster.local/ns/shop/sa/waypoint"	dst.hbone_addr=10.42.0.152:8000	dst.identity="spiffe://cluster.local/ns/shop/sa/backend"
 src.identity="spiffe://cluster.local/ns/shop/sa/waypoint"	dst.hbone_addr=10.42.0.155:8000	dst.identity="spiffe://cluster.local/ns/shop/sa/backend"
+```
 
-$ istioctl ztunnel-config certificates | grep -E "ns/shop/sa/(frontend|backend)" | head -4
+**Command**
+
+```bash
+istioctl ztunnel-config certificates | grep -E "ns/shop/sa/(frontend|backend)" | head -4
+```
+
+**Result**
+
+```text
 spiffe://cluster.local/ns/shop/sa/backend                                               Leaf     Available     true           cdd0650411d48f45b45f756066cd3e7f     2026-11-15T16:02:52Z     2026-11-14T16:00:52Z
 spiffe://cluster.local/ns/shop/sa/backend                                               Root     Available     true           b1d9074685f90f0b29a27c6e0edc1a1a     2036-11-10T12:26:51Z     2026-11-13T12:26:51Z
 spiffe://cluster.local/ns/shop/sa/frontend                                              Leaf     Available     true           2a7a3d079d91bf699aadb658ee9a5316     2026-11-15T16:02:51Z     2026-11-14T16:00:51Z
@@ -587,15 +955,51 @@ Every certificate carries a SPIFFE identity, a standard name made of namespace a
 
 ztunnel sees connections and identities but not HTTP, so a rule like "only `GET` on `/api/`" needs a proxy that reads each request, which in ambient mode is the waypoint, an Envoy that serves the backend Services.
 
-```console
-$ kubectl apply -f platform-engineering/manifests/3.6-waypoint-access-logs.yaml
+**Command**
+
+```bash
+kubectl apply -f platform-engineering/manifests/3.6-waypoint-access-logs.yaml
+```
+
+**Result**
+
+```text
 telemetry.telemetry.istio.io/waypoint-access-logs created
+```
 
-$ curl -s -o /dev/null localhost:8080/api/orders
-$ kubectl -n shop logs deploy/waypoint --tail=1
+**Command**
+
+```bash
+curl -s -o /dev/null localhost:8080/api/orders
+```
+
+**Result**
+
+```text
+No output.
+```
+
+**Command**
+
+```bash
+kubectl -n shop logs deploy/waypoint --tail=1
+```
+
+**Result**
+
+```text
 [2026-11-14T22:55:06.925Z] "GET /api/orders HTTP/1.1" 200 - via_upstream - "-" 0 395 15 14 "-" "node" "4a405e31-bc25-901e-a9aa-6ca228e6c85d" "backend.shop.svc.cluster.local:8000" "envoy://connect_originate/10.42.0.157:8000" inbound-vip|8000|http|backend-v1.shop.svc.cluster.local envoy://internal_client_address/ 10.43.239.201:8000 10.42.0.42:43502 - shop.backend-route.0
+```
 
-$ kubectl -n shop get authorizationpolicy backend-allow-frontend -o yaml | grep -A12 "^spec"
+**Command**
+
+```bash
+kubectl -n shop get authorizationpolicy backend-allow-frontend -o yaml | grep -A12 "^spec"
+```
+
+**Result**
+
+```text
 spec:
   action: ALLOW
   rules:
@@ -628,8 +1032,16 @@ A refused request ends at step 2 with `403 RBAC: access denied`, which the waypo
 
 Each proxy records how long its part of the request took, as a timed block called a span, and Jaeger, the lab's tracing tool, joins the spans of one request into a trace that shows where the time goes.
 
-```console
-$ curl -s -o /dev/null -X POST localhost:8080/api/orders -H 'content-type: application/json' -d '{"item":"life","quantity":1}'
+**Command**
+
+```bash
+curl -s -o /dev/null -X POST localhost:8080/api/orders -H 'content-type: application/json' -d '{"item":"life","quantity":1}'
+```
+
+**Result**
+
+```text
+No output.
 ```
 
 Find the trace in Jaeger (http://localhost:16686) by choosing service `backend` and operation `POST /api/orders`.
@@ -701,8 +1113,15 @@ The request met several checks, each looking at something different:
 
 ## Clean up
 
-```console
-$ ./platform-engineering/reset.sh
+**Command**
+
+```bash
+./platform-engineering/reset.sh
+```
+
+**Result**
+
+```text
 Removing course rules from the shop namespace
 Applying the baseline Istio config from manifests/istio
 Turning off the backend experiment settings

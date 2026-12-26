@@ -6,7 +6,7 @@
 
 **You need:** the lab running (`./lab.sh start` starts or repairs it), and `./lab.sh ui` running in a spare terminal for Grafana (http://localhost:3000).
 
-Metrics tell you that something fails, but the reason sits in the lines an app prints, such as the error message or the order id. `kubectl logs` shows those lines for one pod at a time and loses them when the pod goes, so a team keeps every pod's output in one store and searches it like a database. This module runs a plain app that writes one JSON line per order, follows a line from the pod into Loki, and then turns the text into numbers with LogQL. Time: about 30 minutes, and the app adds 16 MiB of memory.
+Metrics can show that requests are failing, but log lines often explain why. `kubectl logs` only follows one pod at a time, and the output disappears when that pod is removed. Loki gives the team one place to keep and search logs from many pods. In this module, a small app writes one JSON line per order; you follow a line into Loki and use LogQL to count and measure events. The app adds 16 MiB of memory, and the module takes about 30 minutes.
 
 ## Concept: how a printed line reaches Grafana
 
@@ -40,12 +40,29 @@ The orders app writes lines like `{"level":"info","msg":"order placed","order":1
 
 ### 1. Run a plain app that logs
 
-```console
-$ kubectl apply -f platform-engineering/manifests/2.3-plain-app.yaml
+**Command**
+
+```bash
+kubectl apply -f platform-engineering/manifests/2.3-plain-app.yaml
+```
+
+**Result**
+
+```text
 namespace/course-logs created
 deployment.apps/orders created
 
-$ kubectl -n course-logs logs deploy/orders --tail=3
+```
+
+**Command**
+
+```bash
+kubectl -n course-logs logs deploy/orders --tail=3
+```
+
+**Result**
+
+```text
 {"level":"info","msg":"order placed","order":13,"status":200,"duration_ms":50}
 {"level":"info","msg":"order placed","order":14,"status":200,"duration_ms":15}
 {"level":"info","msg":"order placed","order":15,"status":200,"duration_ms":30}
@@ -88,9 +105,28 @@ quantile_over_time(0.95, {namespace="course-logs"} | json | unwrap duration_ms [
 
 The shop's backend writes one JSON line per request too, and the lab ships a dashboard built entirely from LogQL. Send some traffic with errors in it, then open Grafana, Dashboards, **Shop logs**:
 
-```console
-$ for i in $(seq 1 30); do curl -s -o /dev/null localhost:8080/api/orders; curl -s -o /dev/null localhost:8080/api/nope; done
-$ curl -s -o /dev/null "localhost:8080/api/slow?ms=400"
+**Command**
+
+```bash
+for i in $(seq 1 30); do curl -s -o /dev/null localhost:8080/api/orders; curl -s -o /dev/null localhost:8080/api/nope; done
+```
+
+**Result**
+
+```text
+No output.
+```
+
+**Command**
+
+```bash
+curl -s -o /dev/null "localhost:8080/api/slow?ms=400"
+```
+
+**Result**
+
+```text
+No output.
 ```
 
 **What you should see.** Seven panels, all built from log lines, with the same moves as steps 2 and 3:
@@ -124,8 +160,16 @@ In the test run, the p95 panel put `/api/slow` near 400 ms and `/api/nope` below
 
 ## Clean up
 
-```console
-$ ./platform-engineering/reset.sh
+**Command**
+
+```bash
+./platform-engineering/reset.sh
+```
+
+**Result**
+
+```text
+No output.
 ```
 
 This deletes the `course-logs` namespace with the orders app. The lines it wrote stay in Loki until its retention removes them.

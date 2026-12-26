@@ -2,16 +2,23 @@
 
 > New to a term here? The [glossary](../glossary.md#the-practice-cluster-and-the-security-modules) explains every term the security modules use.
 
-**Before this practice exam:** [practice exam 5](practice-exam-5.md) under time, and the [practice cluster](../practice-cluster.md) and the [Lima VM](../../README.md#the-vm-for-the-kernel-tasks), both freshly reset.
+**Before this practice exam:** complete [practice exam 5](practice-exam-5.md) under time, then reset the [practice cluster](../practice-cluster.md) and the [Lima VM](../../README.md#the-vm-for-the-kernel-tasks).
 
-This is the hardest of the three. When the clock starts, the API server refuses to start, the scheduler and the controller manager crash, every caller is cluster admin, and Secrets sit encrypted with a key you're asked to retire. Nothing tells you which of those to fix first, except the order in which the layers depend on each other, so reading that order is part of the test. You get 2 hours for 17 tasks worth 100 points, on the OrbStack cluster and the Lima VM.
+This is the hardest of the three exams. At the start, the API server will not start, the scheduler and controller manager have crashed, every caller is cluster-admin, and Secrets are encrypted with a key you must retire. The task list does not tell you what to fix first. Use the dependencies between the layers to choose an order. You have 2 hours for 17 tasks worth 100 points across the OrbStack cluster and the Lima VM.
 
 ## Rules
 
-1. Start fresh, with both resets and the setup on your Mac:
+1. Start with clean clusters. Run both reset commands and setup from your Mac:
 
-   ```console
-   $ ./lab.sh practice reset && ./platform-engineering/practice/cluster/lima.sh reset
+**Command**
+
+```bash
+./lab.sh practice reset && ./platform-engineering/practice/cluster/lima.sh reset
+```
+
+**Result**
+
+```text
    Deleting cluster "practice" ...
    ...
    === 1/6 node image practice-node:v1.37.1
@@ -25,22 +32,32 @@ This is the hardest of the three. When the clock starts, the API server refuses 
    === 4/4 Cilium 1.20.4
    ...
    cluster ready
-   $ ./lab.sh exam setup 6
+```
+
+**Command**
+
+```bash
+./lab.sh exam setup 6
+```
+
+**Result**
+
+```text
    == setting up task 11: Rotate to a new provider
    == setting up task 2: One port range, two selectors
    ...
    Ready. The clock runs from now: 2 hours. Open platform-engineering/4-security/practice-exam-6.md.
    Score yourself at any time with ./lab.sh exam score 6
-   ```
+```
 
-   In the final test run, the practice cluster reset took 95 seconds, the Lima reset 2 minutes 6 seconds, and the setup 1 minute 26 seconds. The setup breaks the control plane in its last steps, so it doesn't wait for any pods to start.
+   In the final test run, the practice cluster reset took 95 seconds, the Lima reset took 2 minutes 6 seconds, and setup took 1 minute 26 seconds. Setup breaks the control plane in its last steps, so it does not wait for pods to start.
 
-   On [Proxmox](../practice-cluster.md#the-practice-cluster-on-proxmox-vms), run the same steps in `./lab.sh shell` on `pe-lab`, with `./lab.sh practice cilium reset` in place of the Lima reset. The setup then needs `cks-cp`, `cks-w1` and the Cilium VM `practice-cilium` running together with `pe-lab`, about 17 GB of memory, and task 3 runs on `practice-cilium`.
+   On [Proxmox](../practice-cluster.md#the-practice-cluster-on-proxmox-vms), run the same steps in `./lab.sh shell` on `pe-lab`, replacing the Lima reset with `./lab.sh practice cilium reset`. Setup needs `cks-cp`, `cks-w1`, the Cilium VM `practice-cilium` and `pe-lab` running together, using about 17 GB of memory. Task 3 runs on `practice-cilium`.
 
-2. The clock starts when `setup.sh` ends, and `score.sh` prints the minutes since then.
-3. Work only on the nodes, through `./lab.sh practice shell`, `./lab.sh practice shell worker` and `./platform-engineering/practice/cluster/lima.sh shell`, or `./lab.sh practice cilium shell` on Proxmox, and use only the documentation the exam allows.
-4. Don't open the solutions while the clock runs, because the score only means something when you worked without them.
-5. Score from your Mac with `./lab.sh exam score 6`, or score single tasks with `./lab.sh exam score 6 1 13`.
+2. The timer starts when `setup.sh` ends. `score.sh` reports the elapsed time in minutes.
+3. Work only on the nodes, using `./lab.sh practice shell`, `./lab.sh practice shell worker` and `./platform-engineering/practice/cluster/lima.sh shell`. On Proxmox, use `./lab.sh practice cilium shell`. Use only the documentation allowed in the exam.
+4. Do not open the solutions while the timer is running. The score is useful only if you worked without them.
+5. Score from your Mac with `./lab.sh exam score 6`. To score selected tasks, run a command such as `./lab.sh exam score 6 1 13`.
 
 ## Tasks
 
@@ -73,35 +90,62 @@ This is the hardest of the three. When the clock starts, the API server refuses 
 <details>
 <summary>Solution</summary>
 
-`kubectl` itself fails at first, because of task 13, so fix that task first and then look at the control plane pods:
+At first, `kubectl` fails because of task 13. Fix that task, then inspect the control-plane pods:
 
-```console
-root@practice-control-plane:~# k -n kube-system get pods -l tier=control-plane
+**Command**
+
+```bash
+k -n kube-system get pods -l tier=control-plane
+```
+
+**Result**
+
+```text
 NAME                             READY   STATUS             RESTARTS      AGE
 etcd-practice-control-plane                      1/1     Running            10            9m37s
 kube-apiserver-practice-control-plane            1/1     Running            0             4s
 kube-controller-manager-practice-control-plane   0/1     CrashLoopBackOff   1 (10s ago)   27s
 kube-scheduler-practice-control-plane            0/1     CrashLoopBackOff   5 (68s ago)   9m37s
-root@practice-control-plane:~# k -n kube-system logs kube-controller-manager-practice-control-plane | tail -2
+```
+
+**Command**
+
+```bash
+k -n kube-system logs kube-controller-manager-practice-control-plane | tail -2
+```
+
+**Result**
+
+```text
 I1115 21:06:14.835680       1 leaderelection.go:304] "Failed to renew lease" lock="kube-system/kube-controller-manager" err="context canceled"
 E1115 21:06:14.835729       1 controllermanager.go:413] "leaderelection lost/stopped"
-root@practice-control-plane:~# k -n kube-system logs kube-scheduler-practice-control-plane | tail -2
+```
+
+**Command**
+
+```bash
+k -n kube-system logs kube-scheduler-practice-control-plane | tail -2
+```
+
+**Result**
+
+```text
 Error: invalid argument "127.0.0.1:10259" for "--bind-address" flag: failed to parse IP: "127.0.0.1:10259"
 ```
 
-In the test run, the scheduler said:
+The scheduler reported this in the test run:
 
 ```
 Error: invalid argument "127.0.0.1:10259" for "--bind-address" flag: failed to parse IP: "127.0.0.1:10259"
 ```
 
-and the controller manager, once the API server answered again:
+After the API server returned, the controller manager reported:
 
 ```
 "Error building controllers" err="error parsing root-ca-file at /etc/kubernetes/pki/ca.pem: open /etc/kubernetes/pki/ca.pem: no such file or directory"
 ```
 
-Somebody added a second `--bind-address` line with a port in it, and since the last copy of a flag wins and a bind address takes an IP only, the scheduler exits. Delete that line from `kube-scheduler.yaml`, and set `--root-ca-file=/etc/kubernetes/pki/ca.crt` in `kube-controller-manager.yaml`. Fix the controller manager first, because without it the Deployment gets no new ReplicaSet pods and new namespaces get no `default` ServiceAccount either. Then run `k -n m3-app scale deploy shop --replicas=4`.
+Someone added a second `--bind-address` line with a port. The last copy of a flag wins, and a bind address accepts only an IP address, so the scheduler exits. Remove that line from `kube-scheduler.yaml`. In `kube-controller-manager.yaml`, set `--root-ca-file=/etc/kubernetes/pki/ca.crt`. Fix the controller manager first: without it, the Deployment cannot create ReplicaSet pods, and new namespaces do not get a `default` ServiceAccount. Then run `k -n m3-app scale deploy shop --replicas=4`.
 
 </details>
 
@@ -128,7 +172,7 @@ spec:
     ports: [{protocol: TCP, port: 9100, endPort: 9200}]
 ```
 
-The check tests two traps: `grafana` sits in the right namespace with the wrong label, and a `prometheus` pod sits in a namespace without the label. Both stay out only when the two selectors share one item.
+The check tests two cases: `grafana` has the right namespace but the wrong label, while a `prometheus` pod has the right label in a namespace without the required label. Both must stay out, which requires both selectors to be in one item.
 
 </details>
 
@@ -165,7 +209,7 @@ spec:
     toPorts: [{ports: [{port: "53", protocol: ANY}]}]
 ```
 
-[module 4.7, task 3](07-kernel-and-host-security.md#task-3-entities-and-an-explicit-deny-with-cilium) explains entities and deny rules.
+See [module 4.7, task 3](07-kernel-and-host-security.md#task-3-entities-and-an-explicit-deny-with-cilium) for Cilium entities and deny rules.
 
 </details>
 
@@ -178,7 +222,7 @@ spec:
 <details>
 <summary>Solution</summary>
 
-Set `--profiling=false` in the API server and controller manager manifests, and `--tls-min-version=TLS1.3` in etcd's. Change etcd first and wait for it, then the API server, as [module 4.1, task 12](01-setting-up-a-secure-cluster.md#task-12-tls-versions-and-ciphers-for-the-api-server-and-etcd) explains, and confirm with `kube-bench run --targets master --check 1.2.15,1.3.2`.
+Set `--profiling=false` in the API server and controller manager manifests. Set `--tls-min-version=TLS1.3` in etcd's manifest. Change etcd first and wait for it, then restart the API server, as described in [module 4.1, task 12](01-setting-up-a-secure-cluster.md#task-12-tls-versions-and-ciphers-for-the-api-server-and-etcd). Confirm with `kube-bench run --targets master --check 1.2.15,1.3.2`.
 
 </details>
 
@@ -191,17 +235,44 @@ Set `--profiling=false` in the API server and controller manager manifests, and 
 <details>
 <summary>Solution</summary>
 
-```console
-root@practice-control-plane:~# k -n m3-web create secret tls m3-tls --cert=/root/mock/m3.crt --key=/root/mock/m3.key
+**Command**
+
+```bash
+k -n m3-web create secret tls m3-tls --cert=/root/mock/m3.crt --key=/root/mock/m3.key
+```
+
+**Result**
+
+```text
 secret/m3-tls created
-root@practice-control-plane:~# k -n m3-web create ingress sites --class=nginx \
+```
+
+**Command**
+
+```bash
+k -n m3-web create ingress sites --class=nginx \
   --rule="shop.m3.local/*=shop:80,tls=m3-tls" --rule="blog.m3.local/*=blog:80,tls=m3-tls"
+```
+
+**Result**
+
+```text
 ingress.networking.k8s.io/sites created
-root@practice-control-plane:~# curl -sk --resolve blog.m3.local:30443:127.0.0.1 https://blog.m3.local:30443/
+```
+
+**Command**
+
+```bash
+curl -sk --resolve blog.m3.local:30443:127.0.0.1 https://blog.m3.local:30443/
+```
+
+**Result**
+
+```text
 blog
 ```
 
-One `tls` entry lists both hosts with the same Secret, and the certificate's subject alternative names cover both, so the controller serves it for each host.
+One `tls` entry can list both hosts and use the same Secret. The certificate's subject alternative names include both hosts, so the controller can serve it for either one.
 
 </details>
 
@@ -214,12 +285,29 @@ One `tls` entry lists both hosts with the same Secret, and the certificate's sub
 <details>
 <summary>Solution</summary>
 
-```console
-root@practice-control-plane:~# k get clusterrole -l rbac.m3/aggregate=true
+**Command**
+
+```bash
+k get clusterrole -l rbac.m3/aggregate=true
+```
+
+**Result**
+
+```text
 NAME         CREATED AT
 ops-config   2026-11-15T21:01:53Z
 ops-pods     2026-11-15T21:01:53Z
-root@practice-control-plane:~# k get clusterrole ops-config -o yaml        # configmaps and secrets
+```
+
+**Command**
+
+```bash
+k get clusterrole ops-config -o yaml        # configmaps and secrets
+```
+
+**Result**
+
+```text
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 ...
@@ -238,19 +326,59 @@ rules:
   - list
 ```
 
-Remove `secrets` from `ops-config`, so that ConfigMaps stay readable, and add a labelled ClusterRole for Deployments:
+Remove `secrets` from the rules in `ops-config`, leaving ConfigMaps readable. Then add a labelled ClusterRole for Deployments:
 
-```console
-root@practice-control-plane:~# k edit clusterrole ops-config                 # resources: [configmaps]
-root@practice-control-plane:~# k create clusterrole ops-deploys --verb=get,list,watch --resource=deployments.apps $do > d.yaml
-root@practice-control-plane:~# vim d.yaml                                    # labels: {rbac.m3/aggregate: "true"}
-root@practice-control-plane:~# k apply -f d.yaml
+**Command**
+
+```bash
+k edit clusterrole ops-config                 # resources: [configmaps]
+```
+
+**Result**
+
+```text
+No output.
+```
+
+**Command**
+
+```bash
+k create clusterrole ops-deploys --verb=get,list,watch --resource=deployments.apps $do > d.yaml
+```
+
+**Result**
+
+```text
+No output.
+```
+
+**Command**
+
+```bash
+vim d.yaml                                    # labels: {rbac.m3/aggregate: "true"}
+```
+
+**Result**
+
+```text
+No output.
+```
+
+**Command**
+
+```bash
+k apply -f d.yaml
+```
+
+**Result**
+
+```text
 clusterrole.rbac.authorization.k8s.io/ops-deploys created
 ```
 
-The transcript leaves out both editor sessions: the first removes `secrets` from the rules of `ops-config`, the second adds the label to `d.yaml`.
+The transcript omits two editor sessions. The first removes `secrets` from `ops-config`; the second adds the label to `d.yaml`.
 
-Deleting `ops-config` would remove the Secrets too, but it would take ConfigMaps with it, which the check catches. [module 4.2, task 5](02-hardening-access-to-the-api.md#task-5-aggregated-clusterroles) has the theory.
+Deleting `ops-config` would also remove ConfigMap access, which the check detects. See [module 4.2, task 5](02-hardening-access-to-the-api.md#task-5-aggregated-clusterroles) for the explanation of aggregated roles.
 
 </details>
 
@@ -263,21 +391,70 @@ Deleting `ops-config` would remove the Secrets too, but it would take ConfigMaps
 <details>
 <summary>Solution</summary>
 
-```console
-root@practice-control-plane:~# k -n m3-ci delete secret --field-selector type=kubernetes.io/service-account-token
+**Command**
+
+```bash
+k -n m3-ci delete secret --field-selector type=kubernetes.io/service-account-token
+```
+
+**Result**
+
+```text
 secret "builder-token" deleted from m3-ci namespace
-root@practice-control-plane:~# k -n m3-ci patch sa builder -p '{"automountServiceAccountToken": false}'
+```
+
+**Command**
+
+```bash
+k -n m3-ci patch sa builder -p '{"automountServiceAccountToken": false}'
+```
+
+**Result**
+
+```text
 serviceaccount/builder patched
-root@practice-control-plane:~# k -n m3-ci get pod build -o yaml > build.yaml
-root@practice-control-plane:~# vim build.yaml           # delete the kube-api-access volume and its volumeMount
-root@practice-control-plane:~# k -n m3-ci replace --force -f build.yaml
+```
+
+**Command**
+
+```bash
+k -n m3-ci get pod build -o yaml > build.yaml
+```
+
+**Result**
+
+```text
+No output.
+```
+
+**Command**
+
+```bash
+vim build.yaml           # delete the kube-api-access volume and its volumeMount
+```
+
+**Result**
+
+```text
+No output.
+```
+
+**Command**
+
+```bash
+k -n m3-ci replace --force -f build.yaml
+```
+
+**Result**
+
+```text
 pod "build" deleted from m3-ci namespace
 pod/build replaced
 ```
 
-The transcript leaves out the editor session.
+The transcript omits the editor session.
 
-A running pod keeps its token, so it needs recreating. The exported YAML spells out the `kube-api-access-...` volume that the API server added, and left in, it mounts the token whatever the ServiceAccount says, so delete the volume and its mount.
+The running pod keeps its existing token, so recreate it. The exported YAML lists the `kube-api-access-...` volume added by the API server. If that volume remains in the pod spec, it is still mounted, regardless of the ServiceAccount setting. Remove both the volume and its mount.
 
 </details>
 
@@ -290,7 +467,7 @@ A running pod keeps its token, so it needs recreating. The exported YAML spells 
 <details>
 <summary>Solution</summary>
 
-Set `--authorization-mode=Node,RBAC`, as in [module 4.2, task 12](02-hardening-access-to-the-api.md#task-12-an-api-server-that-allows-everything), so the Node authorizer and RBAC decide again instead of `AlwaysAllow`.
+Set `--authorization-mode=Node,RBAC`, as in [module 4.2, task 12](02-hardening-access-to-the-api.md#task-12-an-api-server-that-allows-everything). The Node authorizer and RBAC will then decide requests instead of `AlwaysAllow`.
 
 </details>
 
@@ -303,19 +480,36 @@ Set `--authorization-mode=Node,RBAC`, as in [module 4.2, task 12](02-hardening-a
 <details>
 <summary>Solution</summary>
 
-```console
-root@practice-worker:~# sshd -T | grep -E '^(permitrootlogin|passwordauthentication|x11forwarding) '
+**Command**
+
+```bash
+sshd -T | grep -E '^(permitrootlogin|passwordauthentication|x11forwarding) '
+```
+
+**Result**
+
+```text
 permitrootlogin yes
 passwordauthentication yes
 x11forwarding yes
-root@practice-worker:~# grep -rnE '^(PermitRootLogin|PasswordAuthentication|X11Forwarding)' /etc/ssh/sshd_config /etc/ssh/sshd_config.d/
+```
+
+**Command**
+
+```bash
+grep -rnE '^(PermitRootLogin|PasswordAuthentication|X11Forwarding)' /etc/ssh/sshd_config /etc/ssh/sshd_config.d/
+```
+
+**Result**
+
+```text
 /etc/ssh/sshd_config:99:X11Forwarding yes
 /etc/ssh/sshd_config.d/05-vendor.conf:1:PasswordAuthentication yes
 /etc/ssh/sshd_config.d/05-vendor.conf:2:PermitRootLogin yes
 /etc/ssh/sshd_config.d/05-vendor.conf:3:X11Forwarding yes
 ```
 
-All three values come from `/etc/ssh/sshd_config.d/05-vendor.conf`, which sshd reads before the main file. Set each to `no` there, then run `sshd -t && systemctl restart ssh`.
+All three values are set in `/etc/ssh/sshd_config.d/05-vendor.conf`, which sshd reads before the main file. Set each value to `no` in that file, then run `sshd -t && systemctl restart ssh`.
 
 </details>
 
@@ -328,7 +522,7 @@ All three values come from `/etc/ssh/sshd_config.d/05-vendor.conf`, which sshd r
 <details>
 <summary>Solution</summary>
 
-Write `install udf /bin/false`, `blacklist udf` and the same two lines for `dccp` into a file such as `/etc/modprobe.d/m3.conf`, then run `modprobe -r udf dccp`. [module 4.7, task 4](07-kernel-and-host-security.md#task-4-keep-a-kernel-module-out) explains both lines.
+Write `install udf /bin/false`, `blacklist udf` and the same two lines for `dccp` in a file such as `/etc/modprobe.d/m3.conf`. Then run `modprobe -r udf dccp`. [Module 4.7, task 4](07-kernel-and-host-security.md#task-4-keep-a-kernel-module-out) explains these rules.
 
 </details>
 
@@ -341,7 +535,7 @@ Write `install udf /bin/false`, `blacklist udf` and the same two lines for `dccp
 <details>
 <summary>Solution</summary>
 
-The steps are the four of [module 4.4, task 5](04-hardening-workloads.md#task-5-rotate-the-encryption-key), with a new provider instead of a new key, so put `secretbox` first and keep `aescbc` below it:
+Follow the four steps from [module 4.4, task 5](04-hardening-workloads.md#task-5-rotate-the-encryption-key), but add a new provider instead of a new key. Put `secretbox` first and keep `aescbc` below it:
 
 ```yaml
   providers:
@@ -356,7 +550,7 @@ The steps are the four of [module 4.4, task 5](04-hardening-workloads.md#task-5-
   - identity: {}
 ```
 
-Restart the API server, run `k get secrets -A -o json | k replace -f -`, delete the `aescbc` block and restart again. etcdctl then shows `k8s:enc:secretbox:v1:new:` for every Secret.
+Restart the API server and run `k get secrets -A -o json | k replace -f -` to rewrite the Secrets. Then remove the `aescbc` block and restart once more. etcdctl should show `k8s:enc:secretbox:v1:new:` for each Secret.
 
 </details>
 
@@ -369,7 +563,7 @@ Restart the API server, run `k get secrets -A -o json | k replace -f -`, delete 
 <details>
 <summary>Solution</summary>
 
-Put `scheduling.nodeSelector: {runtime: gvisor}` in the RuntimeClass, as in [module 4.4, task 9](04-hardening-workloads.md#task-9-a-sandbox-only-on-the-nodes-that-have-it). Afterwards, `k -n m3-sbx exec scan -- dmesg` starts with `Starting gVisor...`.
+Add `scheduling.nodeSelector: {runtime: gvisor}` to the RuntimeClass, as in [module 4.4, task 9](04-hardening-workloads.md#task-9-a-sandbox-only-on-the-nodes-that-have-it). Then `k -n m3-sbx exec scan -- dmesg` should begin with `Starting gVisor...`.
 
 </details>
 
@@ -382,11 +576,28 @@ Put `scheduling.nodeSelector: {runtime: gvisor}` in the RuntimeClass, as in [mod
 <details>
 <summary>Solution</summary>
 
-```console
-root@practice-control-plane:~# crictl ps -a --name kube-apiserver
+**Command**
+
+```bash
+crictl ps -a --name kube-apiserver
+```
+
+**Result**
+
+```text
 CONTAINER           IMAGE               CREATED              STATE               NAME                ATTEMPT             POD ID              POD                     NAMESPACE
 ef0e95360c41f       98d6e75e244ec       About a minute ago   Exited              kube-apiserver      4                   a507ff2270144       kube-apiserver-practice-control-plane   kube-system
-root@practice-control-plane:~# crictl logs <id of the newest exited container>
+```
+
+**Command**
+
+```bash
+crictl logs <id of the newest exited container>
+```
+
+**Result**
+
+```text
 I1115 21:04:10.180684       1 options.go:261] external host was not specified, using 192.168.117.2
 W1115 21:04:10.180739       1 authentication.go:841] AnonymousAuth is not allowed with the AlwaysAllow authorizer. Resetting AnonymousAuth to false. You should use a different authorizer
 I1115 21:04:10.182935       1 server.go:151] Version: v1.37.1
@@ -395,9 +606,9 @@ E1115 21:04:10.448200       1 options.go:205] The manifest file is empty, ignori
 E1115 21:04:10.459263       1 run.go:72] "command failed" err="failed to apply admission: couldn't init admission plugin \"ImagePolicyWebhook\": stat /etc/kubernetes/policy-webhook/kube.yaml: no such file or directory"
 ```
 
-The transcript ran `crictl logs` with the ID of the newest exited container.
+The transcript uses the ID of the newest exited container with `crictl logs`.
 
-The last log line names the file the API server misses. `ls /etc/kubernetes/policy-webhook/` shows `kubeconfig.yaml`, so fix `kubeConfigFile` in `/etc/kubernetes/admission/m3.yaml`. The API server still doesn't start, with the same `stat ... no such file or directory`, now for the right file name, because the colleague mounted `/etc/kubernetes/admission` into the pod but not `/etc/kubernetes/policy-webhook`. Add a `volumeMount` and a `hostPath` volume for it, as [module 4.5, task 5](05-supply-chain-security.md#task-5-allow-only-approved-registries) shows. Do this task first, because until the API server runs, no other task on `practice-control-plane` works.
+The last log line names a missing file. `ls /etc/kubernetes/policy-webhook/` shows `kubeconfig.yaml`, so correct `kubeConfigFile` in `/etc/kubernetes/admission/m3.yaml`. The API server still fails with `stat ... no such file or directory`, now for the correct file name. The manifest mounts `/etc/kubernetes/admission` into the pod but not `/etc/kubernetes/policy-webhook`. Add a `volumeMount` and `hostPath` volume, as shown in [module 4.5, task 5](05-supply-chain-security.md#task-5-allow-only-approved-registries). Do this task first; no other task on `practice-control-plane` works until the API server starts.
 
 </details>
 
@@ -410,14 +621,31 @@ The last log line names the file the API server misses. `ls /etc/kubernetes/poli
 <details>
 <summary>Solution</summary>
 
-```console
-root@practice-control-plane:~# k -n m3-prod get deploy -o custom-columns=NAME:.metadata.name,IMAGE:.spec.template.spec.containers[0].image
+**Command**
+
+```bash
+k -n m3-prod get deploy -o custom-columns=NAME:.metadata.name,IMAGE:.spec.template.spec.containers[0].image
+```
+
+**Result**
+
+```text
 NAME      IMAGE
 front     nginx:1.27-alpine
 idle      registry.k8s.io/pause:3.10
 session   redis:6.0.5
 tools     busybox:1.36
-root@practice-control-plane:~# for img in redis:6.0.5 nginx:1.27-alpine registry.k8s.io/pause:3.10 busybox:1.36; do
+```
+
+**Command**
+
+```bash
+for img in redis:6.0.5 nginx:1.27-alpine registry.k8s.io/pause:3.10 busybox:1.36; do
+```
+
+**Result**
+
+```text
   echo "$img $(trivy image --quiet --severity CRITICAL $img | grep -m1 Total)"
 done
 redis:6.0.5 Total: 17 (CRITICAL: 17)
@@ -426,15 +654,22 @@ registry.k8s.io/pause:3.10
 busybox:1.36 
 ```
 
-In an earlier test run, trivy found 22 CRITICAL findings in `redis:6.0.5` and 3 in `nginx:1.27-alpine`, and none in the other two, while the transcript's newer database counted 17 for redis. Either way, delete `session` and `front`:
+An earlier test run found 22 CRITICAL issues in `redis:6.0.5` and 3 in `nginx:1.27-alpine`, with none in the other two images. The newer database used for this transcript found 17 in redis. In either case, delete `session` and `front`:
 
-```console
-root@practice-control-plane:~# k -n m3-prod delete deploy session front
+**Command**
+
+```bash
+k -n m3-prod delete deploy session front
+```
+
+**Result**
+
+```text
 deployment.apps "session" deleted from m3-prod namespace
 deployment.apps "front" deleted from m3-prod namespace
 ```
 
-The check runs trivy itself and compares, so it still agrees with you after the database changes. A fairly new image such as `nginx:1.27-alpine` has findings too, because the task asks about CRITICAL findings, not about age.
+The check runs trivy and compares the results, so it can still pass when the database changes. Even a fairly new image such as `nginx:1.27-alpine` may have findings. The task is about CRITICAL vulnerabilities, not image age.
 
 </details>
 
@@ -456,25 +691,60 @@ The check runs trivy itself and compares, so it still agrees with you after the 
     priority: replace
 ```
 
-```console
-root@practice-worker:~# journalctl -u falco-modern-bpf --since -2min | grep 'Alert Grep private keys' | grep -o 'k8s_pod_name=[^ ]*' | tail -1
+**Command**
+
+```bash
+journalctl -u falco-modern-bpf --since -2min | grep 'Alert Grep private keys' | grep -o 'k8s_pod_name=[^ ]*' | tail -1
+```
+
+**Result**
+
+```text
 k8s_pod_name=indexer-7d5f9f7b4d-zgcnl
 ```
 
-The pod's `app` label names the Deployment `indexer`, which you scale to zero:
+The pod's `app` label identifies the `indexer` Deployment. Scale that Deployment to zero:
 
-```console
-root@practice-control-plane:~# k -n m3-run get pod <pod> --show-labels
+**Command**
+
+```bash
+k -n m3-run get pod <pod> --show-labels
+```
+
+**Result**
+
+```text
 NAME                       READY   STATUS    RESTARTS   AGE   LABELS
 indexer-7d5f9f7b4d-zgcnl   1/1     Running   0          16m   app=indexer,pod-template-hash=7d5f9f7b4d
-root@practice-control-plane:~# echo indexer > /root/mock/key-hunter.txt
-root@practice-control-plane:~# k -n m3-run scale deploy indexer --replicas=0
+```
+
+**Command**
+
+```bash
+echo indexer > /root/mock/key-hunter.txt
+```
+
+**Result**
+
+```text
+No output.
+```
+
+**Command**
+
+```bash
+k -n m3-run scale deploy indexer --replicas=0
+```
+
+**Result**
+
+```text
 deployment.apps/indexer scaled
 ```
 
-The transcript ran the first command with the pod name that the alert printed in place of `<pod>`.
+The transcript uses the pod name from the alert in place of `<pod>`.
 
-`indexer` runs `grep -rs "BEGIN RSA PRIVATE" /etc` in a loop, which matches the rule's macro `private_key_or_password`, and once the override has loaded, the alert line starts with the new priority, `Alert`.
+`indexer` repeatedly runs `grep -rs "BEGIN RSA PRIVATE" /etc`, matching the rule's `private_key_or_password` macro. After the override loads, the alert line begins with the new priority, `Alert`.
 
 </details>
 
@@ -508,7 +778,7 @@ rules:
 - level: None
 ```
 
-Deployments live in the API group `apps`, not in the core group `""`, so with `group: ""` the rule never matches a Deployment. The flags and the two volumes follow [module 4.6, task 1](06-runtime-security-and-auditing.md#task-1-turn-on-audit-logging).
+Deployments belong to the `apps` API group, not the core group `""`. With `group: ""`, the rule does not match Deployments. For the flags and two volumes, follow [module 4.6, task 1](06-runtime-security-and-auditing.md#task-1-turn-on-audit-logging).
 
 </details>
 
@@ -521,8 +791,16 @@ Deployments live in the API group `apps`, not in the core group `""`, so with `g
 <details>
 <summary>Solution</summary>
 
-```console
-root@practice-worker:~# mkdir -p /var/lib/kubelet/seccomp && cp /root/mock/no-mkdir.json /var/lib/kubelet/seccomp/m3.json          # on practice-worker
+**Command**
+
+```bash
+mkdir -p /var/lib/kubelet/seccomp && cp /root/mock/no-mkdir.json /var/lib/kubelet/seccomp/m3.json          # on practice-worker
+```
+
+**Result**
+
+```text
+No output.
 ```
 
 ```yaml
@@ -542,14 +820,14 @@ spec:
   volumes: [{name: data, emptyDir: {}}]
 ```
 
-A fresh kubeadm node has no `/var/lib/kubelet/seccomp` folder until somebody creates it, which is why the command starts with `mkdir -p`. Afterwards, `k -n m3-sec exec locked -- mkdir /data/d` fails with `Operation not permitted`, while `echo ok > /data/f` works. The read-only root alone would allow both in `/data`, so the seccomp profile makes the difference.
+On a new kubeadm node, `/var/lib/kubelet/seccomp` does not exist until you create it, so the command begins with `mkdir -p`. Afterward, `k -n m3-sec exec locked -- mkdir /data/d` fails with `Operation not permitted`, but `echo ok > /data/f` works. A read-only root alone would allow both actions under `/data`; the seccomp profile blocks the directory creation.
 
 </details>
 
 ## Scoring
 
-`score.sh` runs two to five checks per task, splits the task's points evenly over them, rounded down, and gives points only when a task's first check passes.
+`score.sh` runs two to five checks for each task. It divides the task's points evenly among them, rounds down, and awards points only if the first check passes.
 
-In the final test run, on clusters fresh from both resets and `setup.sh`, the score was `TOTAL: 0 of 100 points (0%).` with `TIME: 3 minutes since setup, 117 minutes left.` After `./lab.sh exam solve 6`, which applies every solution above in its order (13, 8, 1, 11, 4, 16, then the rest) in 7 minutes 47 seconds, it was `TOTAL: 100 of 100 points (100%).` The solve order is the lesson, because each layer needs the one below it: the API server first, then the authorizer that keeps restarting it, then the scheduler and controller manager, and only then everything that needs a working cluster.
+In the final test run, both clusters were reset before `setup.sh`. The initial score was `TOTAL: 0 of 100 points (0%).` and `TIME: 3 minutes since setup, 117 minutes left.` `./lab.sh exam solve 6` applied the solutions in order (13, 8, 1, 11, 4, 16, then the rest) and took 7 minutes 47 seconds. The final score was `TOTAL: 100 of 100 points (100%).` The order is important because each layer depends on the one below it: first repair the API server, then the authorizer that keeps restarting it, then the scheduler and controller manager. Only then can you fix tasks that need a working cluster.
 
-Three things broke the first test runs of this practice exam, and each became part of the text. Under `AlwaysAllow`, the API server's health probes get `401`, so the kubelet kills it every few minutes. Without a controller manager, a new namespace gets no `default` ServiceAccount, so no pod starts in it. A check that asks "is it gone?" also passes on a dead API server, so every such check here also asks the API server something that must succeed.
+Three issues appeared in the first test runs, so the exam now explains them. With `AlwaysAllow`, the API server's health probes receive `401`, and the kubelet kills it every few minutes. Without the controller manager, a new namespace gets no `default` ServiceAccount, so pods cannot start there. A check that asks "is it gone?" could also pass while the API server was down. Each such check now also asks the API server for something that must succeed.

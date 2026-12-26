@@ -114,8 +114,15 @@ Labels with too many values make a common trap. Prometheus stores one time serie
 
 ### 1. Follow one request from trace to log and back
 
-```console
-$ curl -s -X POST -H 'content-type: application/json' -d '{"item":"find-me","quantity":1}' http://localhost:8080/api/orders
+**Command**
+
+```bash
+curl -s -X POST -H 'content-type: application/json' -d '{"item":"find-me","quantity":1}' http://localhost:8080/api/orders
+```
+
+**Result**
+
+```json
 {"version":"v1","order":{"id":"3","item":"find-me","quantity":"1","created_at":"2026-11-14T22:50:14.052832+00:00","created_by":"v1"}}
 ```
 
@@ -185,12 +192,28 @@ A common mistake follows from the first-hop decision: you lower the sampling rat
 
 ### 3. Change the sampling rate
 
-```console
-$ kubectl -n istio-system patch telemetry mesh-default --type merge \
-  -p '{"spec":{"tracing":[{"providers":[{"name":"jaeger-otlp"}],"randomSamplingPercentage":10}]}}'
-telemetry.telemetry.istio.io/mesh-default patched
+**Command**
 
-$ ./scripts/traffic-test.sh 200 10 /api/version
+```bash
+kubectl -n istio-system patch telemetry mesh-default --type merge \
+  -p '{"spec":{"tracing":[{"providers":[{"name":"jaeger-otlp"}],"randomSamplingPercentage":10}]}}'
+```
+
+**Result**
+
+```text
+telemetry.telemetry.istio.io/mesh-default patched
+```
+
+**Command**
+
+```bash
+./scripts/traffic-test.sh 200 10 /api/version
+```
+
+**Result**
+
+```text
 Sending 200 requests to http://localhost:8080/api/version with concurrency 10
 
 Status codes
@@ -206,12 +229,39 @@ Average latency 44 ms, slowest 165 ms
 
 ### 4. Turn on access logs for one proxy
 
-```console
-$ kubectl apply -f platform-engineering/manifests/3.6-waypoint-access-logs.yaml
-telemetry.telemetry.istio.io/waypoint-access-logs created
+**Command**
 
-$ curl -s -o /dev/null http://localhost:8080/api/orders
-$ kubectl -n shop logs deploy/waypoint --tail=1
+```bash
+kubectl apply -f platform-engineering/manifests/3.6-waypoint-access-logs.yaml
+```
+
+**Result**
+
+```text
+telemetry.telemetry.istio.io/waypoint-access-logs created
+```
+
+**Command**
+
+```bash
+curl -s -o /dev/null http://localhost:8080/api/orders
+```
+
+**Result**
+
+```text
+No output.
+```
+
+**Command**
+
+```bash
+kubectl -n shop logs deploy/waypoint --tail=1
+```
+
+**Result**
+
+```text
 [2026-11-14T22:50:31.359Z] "GET /api/orders HTTP/1.1" 200 - via_upstream - "-" 0 395 4 3 "-" "node" "fe2298dd-ead3-9d48-9687-d5f3b2fdeac1" "backend.shop.svc.cluster.local:8000" "envoy://connect_originate/10.42.0.157:8000" inbound-vip|8000|http|backend-v1.shop.svc.cluster.local envoy://internal_client_address/ 10.43.239.201:8000 10.42.0.42:48478 - shop.backend-route.0
 ```
 
@@ -250,8 +300,15 @@ Logs complete the picture, and they need no mesh at all: Alloy collects every po
 
 ## Clean up
 
-```console
-$ ./platform-engineering/reset.sh
+**Command**
+
+```bash
+./platform-engineering/reset.sh
+```
+
+**Result**
+
+```text
 Removing course rules from the shop namespace
 Applying the baseline Istio config from manifests/istio
 Turning off the backend experiment settings

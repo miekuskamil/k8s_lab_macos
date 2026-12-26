@@ -126,8 +126,15 @@ Istio does more with checked tokens than this module shows. `outputClaimToHeader
 
 ### 1. Read a token
 
-```console
-$ python3 -c 'import sys,base64,json; p=open(sys.argv[1]).read().strip().split(".")[1]; print(json.dumps(json.loads(base64.urlsafe_b64decode(p+"==")),indent=2))' platform-engineering/jwt/admin.jwt
+**Command**
+
+```bash
+python3 -c 'import sys,base64,json; p=open(sys.argv[1]).read().strip().split(".")[1]; print(json.dumps(json.loads(base64.urlsafe_b64decode(p+"==")),indent=2))' platform-engineering/jwt/admin.jwt
+```
+
+**Result**
+
+```json
 {
   "iss": "https://idp.k8s-lab.local",
   "aud": "shop",
@@ -145,21 +152,55 @@ $ python3 -c 'import sys,base64,json; p=open(sys.argv[1]).read().strip().split("
 
 ### 2. Check tokens, but don't demand them yet
 
-```console
-$ kubectl apply -f platform-engineering/manifests/3.12-request-authentication.yaml
-requestauthentication.security.istio.io/shop-jwt created
+**Command**
 
-$ for t in alice expired forged; do
+```bash
+kubectl apply -f platform-engineering/manifests/3.12-request-authentication.yaml
+```
+
+**Result**
+
+```text
+requestauthentication.security.istio.io/shop-jwt created
+```
+
+**Command**
+
+```bash
+for t in alice expired forged; do
   curl -s -o /dev/null -w "$t -> %{http_code}\n" -H "Authorization: Bearer $(cat platform-engineering/jwt/$t.jwt)" http://localhost:8080/api/orders
 done
+```
+
+**Result**
+
+```text
 alice -> 200
 expired -> 401
 forged -> 401
+```
 
-$ curl -s -o /dev/null -w "no token -> %{http_code}\n" http://localhost:8080/api/orders
+**Command**
+
+```bash
+curl -s -o /dev/null -w "no token -> %{http_code}\n" http://localhost:8080/api/orders
+```
+
+**Result**
+
+```text
 no token -> 200
+```
 
-$ curl -s -H "Authorization: Bearer $(cat platform-engineering/jwt/expired.jwt)" http://localhost:8080/api/orders; echo
+**Command**
+
+```bash
+curl -s -H "Authorization: Bearer $(cat platform-engineering/jwt/expired.jwt)" http://localhost:8080/api/orders; echo
+```
+
+**Result**
+
+```text
 Jwt is expired
 ```
 
@@ -174,17 +215,51 @@ The last line prints Envoy's reason, `Jwt is expired`. The gateway stopped the b
 
 ### 3. Demand a token for the API, and admin rights for writes
 
-```console
-$ kubectl apply -f platform-engineering/manifests/3.12-require-jwt.yaml
+**Command**
+
+```bash
+kubectl apply -f platform-engineering/manifests/3.12-require-jwt.yaml
+```
+
+**Result**
+
+```text
 authorizationpolicy.security.istio.io/shop-require-jwt created
+```
 
-$ curl -s -o /dev/null -w "page without token -> %{http_code}\n" http://localhost:8080/
+**Command**
+
+```bash
+curl -s -o /dev/null -w "page without token -> %{http_code}\n" http://localhost:8080/
+```
+
+**Result**
+
+```text
 page without token -> 200
+```
 
-$ curl -s -o /dev/null -w "API without token -> %{http_code}\n" http://localhost:8080/api/orders
+**Command**
+
+```bash
+curl -s -o /dev/null -w "API without token -> %{http_code}\n" http://localhost:8080/api/orders
+```
+
+**Result**
+
+```text
 API without token -> 403
+```
 
-$ curl -s -o /dev/null -w "alice reads -> %{http_code}\n" -H "Authorization: Bearer $(cat platform-engineering/jwt/alice.jwt)" http://localhost:8080/api/orders
+**Command**
+
+```bash
+curl -s -o /dev/null -w "alice reads -> %{http_code}\n" -H "Authorization: Bearer $(cat platform-engineering/jwt/alice.jwt)" http://localhost:8080/api/orders
+```
+
+**Result**
+
+```text
 alice reads -> 200
 ```
 
@@ -192,12 +267,19 @@ alice reads -> 200
 
 Now try to create an order, first as Alice, then as Bob the admin:
 
-```console
-$ for t in alice admin; do
+**Command**
+
+```bash
+for t in alice admin; do
   curl -s -o /dev/null -w "$t creates -> %{http_code}\n" -X POST \
     -H "Content-Type: application/json" -d '{"item":"book","quantity":1}' \
     -H "Authorization: Bearer $(cat platform-engineering/jwt/$t.jwt)" http://localhost:8080/api/orders
 done
+```
+
+**Result**
+
+```text
 alice creates -> 403
 admin creates -> 201
 ```
@@ -239,8 +321,15 @@ sum by (response_code, destination_service) (istio_requests_total{source_workloa
 
 ## Clean up
 
-```console
-$ ./platform-engineering/reset.sh
+**Command**
+
+```bash
+./platform-engineering/reset.sh
+```
+
+**Result**
+
+```text
 Removing course rules from the shop namespace
 Applying the baseline Istio config from manifests/istio
 Turning off the backend experiment settings

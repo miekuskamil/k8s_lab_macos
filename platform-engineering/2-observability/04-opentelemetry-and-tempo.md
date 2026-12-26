@@ -6,14 +6,7 @@
 
 **You need:** the lab running (`./lab.sh start` starts or repairs it), `helm`, internet access for the charts, about 250 MB of free memory, and `./lab.sh ui` running in a spare terminal for Grafana.
 
-A trace follows one request across services. Each service records its part as a **span**, a timed piece of work such as "the backend handled POST /orders", and tags it with the request's trace id, so a tracing back end puts the spans together into one tree. In the lab so far, every app sends its spans straight to Jaeger, which stops working well once you have 50 services, three tracing back ends, and a security team that wants every trace scrubbed of customer data. At that point you want one place in the middle that does four jobs:
-
-1. It receives all telemetry from the apps.
-2. It cleans the data.
-3. It adds context, such as the name of the pod that sent it.
-4. It sends the data wherever it needs to go.
-
-The **OpenTelemetry Collector** is that place, and it has become the standard way to run telemetry in Kubernetes. In this module you install one, put **Grafana Tempo**, a database for traces, behind it, and query the traces with **TraceQL**, Tempo's query language.
+A trace follows one request through several services. Each service records a timed piece of work called a **span**, and the shared trace ID lets the tracing system join those spans into one request. Sending every app directly to one tracing backend becomes hard to manage when teams need different destinations or must remove sensitive data. The **OpenTelemetry Collector** gives them one place to receive, clean, enrich, and route telemetry. In this module you install the Collector, send traces to **Grafana Tempo**, and search them with **TraceQL**.
 
 Time: about 50 minutes. Adds about 250 MB of memory while it runs.
 
@@ -90,14 +83,31 @@ Job adverts for platform and observability roles ask for OpenTelemetry more ofte
 
 Install the back ends first, then the apps that send to them, because the order matters for speed. In the test run one app started before its Collector existed, so its exporter failed and then waited longer and longer between retries, taking about two and a half minutes to deliver its first trace, while in the right order the first trace was searchable 22 seconds after the app started.
 
-```console
-$ helm repo add grafana https://grafana.github.io/helm-charts && helm repo update grafana
+**Command**
+
+```bash
+helm repo add grafana https://grafana.github.io/helm-charts && helm repo update grafana
+```
+
+**Result**
+
+```text
 "grafana" already exists with the same configuration, skipping
 Hang tight while we grab the latest from your chart repositories...
 ...Successfully got an update from the "grafana" chart repository
 Update Complete. ⎈Happy Helming!⎈
 
-$ cat platform-engineering/manifests/2.4-tempo-values.yaml
+```
+
+**Command**
+
+```bash
+cat platform-engineering/manifests/2.4-tempo-values.yaml
+```
+
+**Result**
+
+```text
 # Grafana Tempo in single-binary mode: one pod that receives, stores and queries traces.
 # Traces live on an emptyDir and expire after 6 hours. Fine for a lab, not for production.
 tempo:
@@ -121,8 +131,18 @@ tempo:
 persistence:
   enabled: false
 
-$ helm install tempo grafana/tempo --version 1.24.4 -n course-otel --create-namespace \
+```
+
+**Command**
+
+```bash
+helm install tempo grafana/tempo --version 1.24.4 -n course-otel --create-namespace \
   -f platform-engineering/manifests/2.4-tempo-values.yaml --wait
+```
+
+**Result**
+
+```text
 level=WARN msg="this chart is deprecated"
 NAME: tempo
 LAST DEPLOYED: Sun Nov 15 10:46:46 2026
@@ -137,14 +157,31 @@ TEST SUITE: None
 
 ### 2. Install the Collector
 
-```console
-$ helm repo add open-telemetry https://open-telemetry.github.io/opentelemetry-helm-charts && helm repo update open-telemetry
+**Command**
+
+```bash
+helm repo add open-telemetry https://open-telemetry.github.io/opentelemetry-helm-charts && helm repo update open-telemetry
+```
+
+**Result**
+
+```text
 "open-telemetry" already exists with the same configuration, skipping
 Hang tight while we grab the latest from your chart repositories...
 ...Successfully got an update from the "open-telemetry" chart repository
 Update Complete. ⎈Happy Helming!⎈
 
-$ cat platform-engineering/manifests/2.4-collector-values.yaml
+```
+
+**Command**
+
+```bash
+cat platform-engineering/manifests/2.4-collector-values.yaml
+```
+
+**Result**
+
+```text
 # The OpenTelemetry Collector as one Deployment ("gateway" mode).
 # Pipeline: receive OTLP -> add Kubernetes labels -> fix the service name -> batch -> send to Tempo and Jaeger,
 # and turn spans into request metrics that Prometheus scrapes.
@@ -215,8 +252,18 @@ config:
         exporters: [prometheus]
       logs: null
 
-$ helm install otel-collector open-telemetry/opentelemetry-collector --version 0.178.0 -n course-otel \
+```
+
+**Command**
+
+```bash
+helm install otel-collector open-telemetry/opentelemetry-collector --version 0.178.0 -n course-otel \
   -f platform-engineering/manifests/2.4-collector-values.yaml --wait
+```
+
+**Result**
+
+```text
 NAME: otel-collector
 LAST DEPLOYED: Sun Nov 15 10:47:28 2026
 NAMESPACE: course-otel
@@ -226,10 +273,30 @@ DESCRIPTION: Install complete
 TEST SUITE: None
 NOTES:
 
-$ kubectl -n course-otel logs deploy/otel-collector | grep "Everything is ready"
+```
+
+**Command**
+
+```bash
+kubectl -n course-otel logs deploy/otel-collector | grep "Everything is ready"
+```
+
+**Result**
+
+```text
 2026-11-15T10:47:29.800Z	info	service@v0.163.0/service.go:256	Everything is ready. Begin running and processing data.	{"resource": {"host.name": "k3d-k8s-lab-server-0", "k8s.namespace.name": "course-otel", "k8s.node.ip": "192.168.107.3", "k8s.node.name": "k3d-k8s-lab-server-0", "k8s.pod.ip": "10.42.0.221", "k8s.pod.name": "otel-collector-7f46d5755-nrklw", "service.instance.id": "3a567192-36ae-4f7d-9c8d-52333281d4bb", "service.name": "otelcol-contrib", "service.version": "0.163.2"}}
 
-$ kubectl get clusterrole otel-collector
+```
+
+**Command**
+
+```bash
+kubectl get clusterrole otel-collector
+```
+
+**Result**
+
+```text
 NAME             CREATED AT
 otel-collector   2026-11-15T10:47:28Z
 ```
@@ -240,8 +307,15 @@ This chart version renamed some components. The older names `otlp`, `k8sattribut
 
 ### 3. Deploy an app that sends traces to the Collector
 
-```console
-$ kubectl apply -f platform-engineering/manifests/2.4-orders-app.yaml
+**Command**
+
+```bash
+kubectl apply -f platform-engineering/manifests/2.4-orders-app.yaml
+```
+
+**Result**
+
+```text
 secret/redis-auth created
 deployment.apps/redis created
 service/redis created
@@ -249,7 +323,17 @@ deployment.apps/orders created
 service/orders created
 deployment.apps/traffic created
 
-$ kubectl -n course-otel get pods
+```
+
+**Command**
+
+```bash
+kubectl -n course-otel get pods
+```
+
+**Result**
+
+```text
 NAME                             READY   STATUS    RESTARTS   AGE
 orders-8468957849-j9sjd          1/1     Running   0          8s
 otel-collector-7f46d5755-nrklw   1/1     Running   0          10s
@@ -257,7 +341,17 @@ redis-6b994cfc5f-ndnnq           1/1     Running   0          8s
 tempo-0                          1/1     Running   0          52s
 traffic-54466f7f76-jcrz5         1/1     Running   0          8s
 
-$ grep -B2 -A1 OTEL_EXPORTER platform-engineering/manifests/2.4-orders-app.yaml
+```
+
+**Command**
+
+```bash
+grep -B2 -A1 OTEL_EXPORTER platform-engineering/manifests/2.4-orders-app.yaml
+```
+
+**Result**
+
+```text
             # The only tracing setting the app needs: where to send spans. Its code
             # hard-codes service.name "backend"; the Collector renames it to "orders".
             - {name: OTEL_EXPORTER_OTLP_ENDPOINT, value: "http://otel-collector.course-otel.svc.cluster.local:4318"}
@@ -285,13 +379,52 @@ Bigger setups often make a related mistake, where a node agent forwards data to 
 
 ### 4. See what the Collector added
 
-```console
-$ kubectl -n course-otel port-forward svc/tempo 3200:3200 >/dev/null 2>&1 &
-$ sleep 30      # the first trace took 22 seconds in the test run
-$ curl -s "localhost:3200/api/search/tag/service.name/values"; echo
+**Command**
+
+```bash
+kubectl -n course-otel port-forward svc/tempo 3200:3200 >/dev/null 2>&1 &
+```
+
+**Result**
+
+```text
+No output.
+```
+
+**Command**
+
+```bash
+sleep 30      # the first trace took 22 seconds in the test run
+```
+
+**Result**
+
+```text
+No output.
+```
+
+**Command**
+
+```bash
+curl -s "localhost:3200/api/search/tag/service.name/values"; echo
+```
+
+**Result**
+
+```text
 {"tagValues":["orders"],"metrics":{"inspectedBytes":"54956"}}
 
-$ curl -s "localhost:3200/api/search/tags?scope=resource"; echo
+```
+
+**Command**
+
+```bash
+curl -s "localhost:3200/api/search/tags?scope=resource"; echo
+```
+
+**Result**
+
+```text
 {"tagNames":["container.image.name","k8s.cluster.uid","k8s.container.name","k8s.deployment.name","k8s.namespace.name","k8s.node.name","k8s.pod.name","k8s.pod.start_time","k8s.pod.uid","k8s.replicaset.name","k8s.replicaset.uid","service.instance.id","service.name","service.namespace","service.version","telemetry.sdk.language","telemetry.sdk.name","telemetry.sdk.version"],"metrics":{"inspectedBytes":"56510"}}
 ```
 
@@ -337,8 +470,15 @@ This app uses the older attribute name `http.status_code`, while newer OpenTelem
 
 Prometheus scrapes the output of the `span_metrics` connector, guided by a PodMonitor that tells it which pods to scrape. Apply the PodMonitor and the Grafana data source if you haven't yet, then wait a few minutes, because a new PodMonitor reaches Prometheus through a Secret update, which took up to four minutes in the test runs.
 
-```console
-$ kubectl apply -f platform-engineering/manifests/2.4-collector-podmonitor.yaml -f platform-engineering/manifests/2.4-tempo-datasource.yaml
+**Command**
+
+```bash
+kubectl apply -f platform-engineering/manifests/2.4-collector-podmonitor.yaml -f platform-engineering/manifests/2.4-tempo-datasource.yaml
+```
+
+**Result**
+
+```text
 podmonitor.monitoring.coreos.com/otel-collector created
 configmap/course-tempo-datasource created
 ```
@@ -377,9 +517,27 @@ Open Jaeger (http://localhost:16686) and pick the service `orders`.
 
 ## Clean up
 
-```console
-$ kill %1 2>/dev/null
-$ ./platform-engineering/reset.sh
+**Command**
+
+```bash
+kill %1 2>/dev/null
+```
+
+**Result**
+
+```text
+No output.
+```
+
+**Command**
+
+```bash
+./platform-engineering/reset.sh
+```
+
+**Result**
+
+```text
 Removing course rules from the shop namespace
 Applying the baseline Istio config from manifests/istio
 Turning off the backend experiment settings

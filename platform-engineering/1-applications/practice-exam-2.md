@@ -4,7 +4,7 @@
 
 **Before the practice exam:** [practice exam 1](practice-exam-1.md) and a review of every point you lost there, and the [practice cluster](../practice-cluster.md#the-application-extras) with the application extras.
 
-Most tasks in this practice exam start from something broken: a pod that never schedules, a Service without endpoints, an Ingress that answers 503, a Helm release in the `failed` state. That matches the exam, where a good share of the tasks hand you a working cluster with one wrong field somewhere, and the skill is to find that field quickly from events, logs and `describe`. The last task builds a whole chain from an image to an Ingress. It has 16 tasks worth 100 points, with the same 2-hour clock.
+Many tasks start with a specific failure: a pod that stays Pending, a Service with no endpoints, or an Ingress that returns 503. The cluster is otherwise working, so use events, logs, and `describe` to find the smallest change that fixes the cause. The last task joins several steps, from an image to an Ingress. There are 16 tasks worth 100 points, with the same 2-hour limit.
 
 ## Rules
 

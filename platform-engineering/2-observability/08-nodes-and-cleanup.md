@@ -6,14 +6,7 @@
 
 **You need:** the lab running (`./lab.sh start` starts or repairs it), and about 300 MB of free memory for the second node.
 
-Day-to-day cluster work isn't glamorous: a node needs a kernel patch, a disk fills up, or a node dies and leaves its leftovers behind. This module walks through that work in four parts:
-
-1. You add a second node to the lab.
-2. You drain the node under live traffic.
-3. You see how a PodDisruptionBudget protects you, and how it blocks you.
-4. You clean up the things that pile up in every cluster: finished Jobs, old ReplicaSets and images.
-
-Time: about 45 minutes. The second node uses about 300 MB of memory while it runs.
+Clusters need routine maintenance: nodes need updates, disks fill, and failed nodes can leave old resources behind. This module adds a second node, drains it while an app serves traffic, and shows how a PodDisruptionBudget can both protect availability and delay maintenance. You then remove finished Jobs, old ReplicaSets, and unused images. The module takes about 45 minutes; the second node uses about 300 MB of memory while it runs.
 
 ## Concept: cordon, drain, delete
 
@@ -85,8 +78,15 @@ Sidecar mode works too, but every moved pod starts a new Envoy.
 
 ### 1. Add a node
 
-```console
-$ k3d node create agent --cluster k8s-lab --role agent --wait
+**Command**
+
+```bash
+k3d node create agent --cluster k8s-lab --role agent --wait
+```
+
+**Result**
+
+```text
 INFO[0000] Adding 1 node(s) to the runtime local cluster 'k8s-lab'...
 INFO[0000] Using the k3d-tools node to gather environment information
 INFO[0000] Starting new tools node...
@@ -95,7 +95,17 @@ INFO[0000] HostIP: using network gateway 192.168.107.1 address
 INFO[0000] Starting node 'k3d-agent-0'
 INFO[0003] Successfully created 1 node(s)!
 
-$ k3d image import k8s-lab/backend:1.0.3 k8s-lab/frontend:1.0.3 k8s-lab/assistant:1.2.0 -c k8s-lab
+```
+
+**Command**
+
+```bash
+k3d image import k8s-lab/backend:1.0.3 k8s-lab/frontend:1.0.3 k8s-lab/assistant:1.2.0 -c k8s-lab
+```
+
+**Result**
+
+```text
 INFO[0000] Importing image(s) into cluster 'k8s-lab'
 INFO[0000] Starting new tools node...
 INFO[0000] Starting node 'k3d-k8s-lab-tools'
@@ -108,12 +118,32 @@ INFO[0008] Removing k3d-tools node...
 INFO[0008] Successfully imported image(s)
 INFO[0008] Successfully imported 3 image(s) into 1 cluster(s)
 
-$ kubectl get nodes
+```
+
+**Command**
+
+```bash
+kubectl get nodes
+```
+
+**Result**
+
+```text
 NAME                   STATUS   ROLES                  AGE   VERSION
 k3d-agent-0            Ready    <none>                 9s    v1.31.5+k3s1
 k3d-k8s-lab-server-0   Ready    control-plane,master   46h   v1.31.5+k3s1
 
-$ kubectl -n istio-system get pods -o wide | grep -E "ztunnel|cni"
+```
+
+**Command**
+
+```bash
+kubectl -n istio-system get pods -o wide | grep -E "ztunnel|cni"
+```
+
+**Result**
+
+```text
 istio-cni-node-8fjgz     1/1     Running   0             9s    192.168.107.4   k3d-agent-0            <none>           <none>
 istio-cni-node-m5l9p     1/1     Running   2 (63m ago)   46h   192.168.107.3   k3d-k8s-lab-server-0   <none>           <none>
 ztunnel-g8xb7            1/1     Running   0             9s    10.42.1.3       k3d-agent-0            <none>           <none>
@@ -124,26 +154,73 @@ ztunnel-htqw5            1/1     Running   2 (63m ago)   46h   10.42.0.113     k
 
 ### 2. Deploy an app over both nodes
 
-```console
-$ kubectl apply -f platform-engineering/manifests/2.8-ops-app.yaml -f platform-engineering/manifests/3.3-course-client.yaml
+**Command**
+
+```bash
+kubectl apply -f platform-engineering/manifests/2.8-ops-app.yaml -f platform-engineering/manifests/3.3-course-client.yaml
+```
+
+**Result**
+
+```text
 namespace/course-ops created
 deployment.apps/web created
 service/web created
 serviceaccount/course-client unchanged
 deployment.apps/course-client unchanged
 
-$ kubectl -n course-ops rollout status deploy/web
+```
+
+**Command**
+
+```bash
+kubectl -n course-ops rollout status deploy/web
+```
+
+**Result**
+
+```text
 deployment "web" successfully rolled out
 
-$ kubectl -n course-ops get pods -o wide
+```
+
+**Command**
+
+```bash
+kubectl -n course-ops get pods -o wide
+```
+
+**Result**
+
+```text
 NAME                  READY   STATUS    RESTARTS   AGE   IP           NODE                   NOMINATED NODE   READINESS GATES
 web-55b5479f8-2pgn7   1/1     Running   0          8s    10.42.0.28   k3d-k8s-lab-server-0   <none>           <none>
 web-55b5479f8-xgmp8   1/1     Running   0          8s    10.42.1.4    k3d-agent-0            <none>           <none>
 
-$ kubectl -n shop exec deploy/course-client -- sh -c 'for i in $(seq 1 20); do curl -s -o /dev/null -w "%{http_code}\n" http://web.course-ops:8000/status/200; done' | sort | uniq -c
+```
+
+**Command**
+
+```bash
+kubectl -n shop exec deploy/course-client -- sh -c 'for i in $(seq 1 20); do curl -s -o /dev/null -w "%{http_code}\n" http://web.course-ops:8000/status/200; done' | sort | uniq -c
+```
+
+**Result**
+
+```text
   20 200
 
-$ kubectl -n istio-system logs -l app=ztunnel --since=1m --prefix | grep 'dst.workload="web' | tail -2
+```
+
+**Command**
+
+```bash
+kubectl -n istio-system logs -l app=ztunnel --since=1m --prefix | grep 'dst.workload="web' | tail -2
+```
+
+**Result**
+
+```text
 [pod/ztunnel-g8xb7/istio-proxy] 2026-11-15T11:05:58.431546Z	info	access	connection complete	src.addr=10.42.0.153:51130 src.workload="course-client-595cccd86c-c7gmd" src.namespace="shop" src.identity="spiffe://cluster.local/ns/shop/sa/course-client" dst.addr=10.42.1.4:15008 dst.hbone_addr=10.42.1.4:8080 dst.service="web.course-ops.svc.cluster.local" dst.workload="web-55b5479f8-xgmp8" dst.namespace="course-ops" dst.identity="spiffe://cluster.local/ns/course-ops/sa/default" direction="inbound" bytes_sent=188 bytes_recv=93 duration="2ms"
 [pod/ztunnel-g8xb7/istio-proxy] 2026-11-15T11:05:58.529252Z	info	access	connection complete	src.addr=10.42.0.153:51130 src.workload="course-client-595cccd86c-c7gmd" src.namespace="shop" src.identity="spiffe://cluster.local/ns/shop/sa/course-client" dst.addr=10.42.1.4:15008 dst.hbone_addr=10.42.1.4:8080 dst.service="web.course-ops.svc.cluster.local" dst.workload="web-55b5479f8-xgmp8" dst.namespace="course-ops" dst.identity="spiffe://cluster.local/ns/course-ops/sa/default" direction="inbound" bytes_sent=188 bytes_recv=93 duration="21ms"
 ```
@@ -154,8 +231,15 @@ $ kubectl -n istio-system logs -l app=ztunnel --since=1m --prefix | grep 'dst.wo
 
 In a second terminal, send a request every 0.1 seconds and print anything that isn't a `200`:
 
-```console
-$ kubectl -n shop exec deploy/course-client -- sh -c 'while true; do c=$(curl -s -o /dev/null -m 3 -w "%{http_code}" http://web.course-ops:8000/status/200); [ "$c" = 200 ] || echo "$(date +%T) $c"; sleep 0.1; done'
+**Command**
+
+```bash
+kubectl -n shop exec deploy/course-client -- sh -c 'while true; do c=$(curl -s -o /dev/null -m 3 -w "%{http_code}" http://web.course-ops:8000/status/200); [ "$c" = 200 ] || echo "$(date +%T) $c"; sleep 0.1; done'
+```
+
+**Result**
+
+```text
 11:06:08 000
 ```
 
@@ -163,18 +247,45 @@ The loop runs until you press Ctrl-C and prints only failed requests, and during
 
 Back in the first terminal:
 
-```console
-$ kubectl apply -f platform-engineering/manifests/2.8-pdb.yaml
+**Command**
+
+```bash
+kubectl apply -f platform-engineering/manifests/2.8-pdb.yaml
+```
+
+**Result**
+
+```text
 poddisruptionbudget.policy/web created
 
-$ kubectl drain k3d-agent-0 --ignore-daemonsets --delete-emptydir-data
+```
+
+**Command**
+
+```bash
+kubectl drain k3d-agent-0 --ignore-daemonsets --delete-emptydir-data
+```
+
+**Result**
+
+```text
 node/k3d-agent-0 cordoned
 Warning: ignoring DaemonSet-managed Pods: istio-system/istio-cni-node-8fjgz, istio-system/ztunnel-g8xb7, kube-system/svclb-shop-gateway-istio-e733c05f-vnb4k
 evicting pod course-ops/web-55b5479f8-xgmp8
 pod/web-55b5479f8-xgmp8 evicted
 node/k3d-agent-0 drained
 
-$ kubectl -n course-ops get pods -o wide
+```
+
+**Command**
+
+```bash
+kubectl -n course-ops get pods -o wide
+```
+
+**Result**
+
+```text
 NAME                  READY   STATUS    RESTARTS   AGE   IP           NODE                   NOMINATED NODE   READINESS GATES
 web-55b5479f8-2pgn7   1/1     Running   0          21s   10.42.0.28   k3d-k8s-lab-server-0   <none>           <none>
 web-55b5479f8-tlvgb   1/1     Running   0          1s    10.42.0.29   k3d-k8s-lab-server-0   <none>           <none>
@@ -184,30 +295,97 @@ web-55b5479f8-tlvgb   1/1     Running   0          1s    10.42.0.29   k3d-k8s-la
 
 ### 4. Uncordon, and a budget that blocks you
 
-```console
-$ kubectl uncordon k3d-agent-0
+**Command**
+
+```bash
+kubectl uncordon k3d-agent-0
+```
+
+**Result**
+
+```text
 node/k3d-agent-0 uncordoned
 
-$ kubectl -n course-ops get pods -o wide            # both pods stay where they are
+```
+
+**Command**
+
+```bash
+kubectl -n course-ops get pods -o wide            # both pods stay where they are
+```
+
+**Result**
+
+```text
 NAME                  READY   STATUS    RESTARTS   AGE   IP           NODE                   NOMINATED NODE   READINESS GATES
 web-55b5479f8-2pgn7   1/1     Running   0          22s   10.42.0.28   k3d-k8s-lab-server-0   <none>           <none>
 web-55b5479f8-tlvgb   1/1     Running   0          2s    10.42.0.29   k3d-k8s-lab-server-0   <none>           <none>
 
-$ kubectl -n course-ops rollout restart deploy/web
+```
+
+**Command**
+
+```bash
+kubectl -n course-ops rollout restart deploy/web
+```
+
+**Result**
+
+```text
 deployment.apps/web restarted
 
-$ kubectl -n course-ops rollout status deploy/web
+```
+
+**Command**
+
+```bash
+kubectl -n course-ops rollout status deploy/web
+```
+
+**Result**
+
+```text
 deployment "web" successfully rolled out
 
-$ kubectl -n course-ops get pods -o wide            # spread again, maybe both on one node
+```
+
+**Command**
+
+```bash
+kubectl -n course-ops get pods -o wide            # spread again, maybe both on one node
+```
+
+**Result**
+
+```text
 NAME                   READY   STATUS    RESTARTS   AGE   IP          NODE          NOMINATED NODE   READINESS GATES
 web-5654b8f5d5-r6ws5   1/1     Running   0          8s    10.42.1.5   k3d-agent-0   <none>           <none>
 web-5654b8f5d5-rbc9t   1/1     Running   0          7s    10.42.1.6   k3d-agent-0   <none>           <none>
 
-$ kubectl apply -f platform-engineering/manifests/2.8-pdb-too-strict.yaml
+```
+
+**Command**
+
+```bash
+kubectl apply -f platform-engineering/manifests/2.8-pdb-too-strict.yaml
+```
+
+**Result**
+
+```text
 poddisruptionbudget.policy/web configured
 
-$ kubectl drain k3d-agent-0 --ignore-daemonsets --delete-emptydir-data --timeout=30s
+```
+
+**Command**
+
+```bash
+kubectl drain k3d-agent-0 --ignore-daemonsets --delete-emptydir-data --timeout=30s
+```
+
+**Result**
+
+```text
 node/k3d-agent-0 cordoned
 Warning: ignoring DaemonSet-managed Pods: istio-system/istio-cni-node-8fjgz, istio-system/ztunnel-g8xb7, kube-system/svclb-shop-gateway-istio-e733c05f-vnb4k
 evicting pod course-ops/web-5654b8f5d5-rbc9t
@@ -232,27 +410,71 @@ If no `web` pod sits on the agent node after the restart, the drain finishes at 
 
 Put the sensible budget back:
 
-```console
-$ kubectl apply -f platform-engineering/manifests/2.8-pdb.yaml
+**Command**
+
+```bash
+kubectl apply -f platform-engineering/manifests/2.8-pdb.yaml
+```
+
+**Result**
+
+```text
 poddisruptionbudget.policy/web configured
 ```
 
 ### 5. Jobs and ReplicaSets that pile up
 
-```console
-$ kubectl apply -f platform-engineering/manifests/2.8-job-ttl.yaml
+**Command**
+
+```bash
+kubectl apply -f platform-engineering/manifests/2.8-job-ttl.yaml
+```
+
+**Result**
+
+```text
 job.batch/nightly-report created
 
-$ kubectl -n course-ops get jobs -w          # Complete, then gone after 30 s. Ctrl-C
+```
+
+**Command**
+
+```bash
+kubectl -n course-ops get jobs -w          # Complete, then gone after 30 s. Ctrl-C
+```
+
+**Result**
+
+```text
 NAME             STATUS     COMPLETIONS   DURATION   AGE
 nightly-report   Complete   1/1           4s         8s
 nightly-report   Complete   1/1           4s         34s
 nightly-report   Complete   1/1           4s         34s
 
-$ kubectl get rs -A | awk '$3==0' | wc -l     # ReplicaSets scaled to 0, kept for rollbacks
+```
+
+**Command**
+
+```bash
+kubectl get rs -A | awk '$3==0' | wc -l     # ReplicaSets scaled to 0, kept for rollbacks
+```
+
+**Result**
+
+```text
        9
 
-$ kubectl get deploy -A -o custom-columns=NAME:.metadata.name,HISTORY:.spec.revisionHistoryLimit | head
+```
+
+**Command**
+
+```bash
+kubectl get deploy -A -o custom-columns=NAME:.metadata.name,HISTORY:.spec.revisionHistoryLimit | head
+```
+
+**Result**
+
+```text
 NAME                                       HISTORY
 argocd-applicationset-controller           3
 argocd-redis                               3
@@ -271,8 +493,15 @@ The `-w` watch keeps running until you press Ctrl-C, and the transcript shows it
 
 ### 6. Images on the node
 
-```console
-$ docker exec k3d-agent-0 crictl images
+**Command**
+
+```bash
+docker exec k3d-agent-0 crictl images
+```
+
+**Result**
+
+```text
 IMAGE                              TAG                 IMAGE ID            SIZE
 docker.io/istio/install-cni        1.24.2-distroless   4afcfac315da2       39.7MB
 docker.io/istio/ztunnel            1.24.2              3af94ab8fad8d       49.7MB
@@ -283,15 +512,45 @@ docker.io/mccutchen/go-httpbin     v2.15.0             6ff856710c2d2       15.8M
 docker.io/rancher/klipper-lb       v0.4.9              8e8709f8caae6       5.68MB
 docker.io/rancher/mirrored-pause   3.6                 7d46a07936af9       253kB
 
-$ docker exec k3d-agent-0 sh -c 'du -sh /var/lib/rancher/k3s/agent/containerd'
+```
+
+**Command**
+
+```bash
+docker exec k3d-agent-0 sh -c 'du -sh /var/lib/rancher/k3s/agent/containerd'
+```
+
+**Result**
+
+```text
 1.1G	/var/lib/rancher/k3s/agent/containerd
 
-$ docker exec k3d-agent-0 crictl rmi --prune
+```
+
+**Command**
+
+```bash
+docker exec k3d-agent-0 crictl rmi --prune
+```
+
+**Result**
+
+```text
 Deleted: docker.io/k8s-lab/backend:1.0.3
 Deleted: docker.io/k8s-lab/frontend:1.0.3
 Deleted: docker.io/k8s-lab/assistant:1.2.0
 
-$ docker exec k3d-agent-0 crictl images
+```
+
+**Command**
+
+```bash
+docker exec k3d-agent-0 crictl images
+```
+
+**Result**
+
+```text
 IMAGE                              TAG                 IMAGE ID            SIZE
 docker.io/istio/install-cni        1.24.2-distroless   4afcfac315da2       39.7MB
 docker.io/istio/ztunnel            1.24.2              3af94ab8fad8d       49.7MB
@@ -304,8 +563,15 @@ docker.io/rancher/mirrored-pause   3.6                 7d46a07936af9       253kB
 
 ### 7. Remove the node
 
-```console
-$ kubectl drain k3d-agent-0 --ignore-daemonsets --delete-emptydir-data
+**Command**
+
+```bash
+kubectl drain k3d-agent-0 --ignore-daemonsets --delete-emptydir-data
+```
+
+**Result**
+
+```text
 node/k3d-agent-0 already cordoned
 Warning: ignoring DaemonSet-managed Pods: istio-system/istio-cni-node-8fjgz, istio-system/ztunnel-g8xb7, kube-system/svclb-shop-gateway-istio-e733c05f-vnb4k
 evicting pod course-ops/web-5654b8f5d5-rbc9t
@@ -316,18 +582,58 @@ evicting pod course-ops/web-5654b8f5d5-rbc9t
 pod/web-5654b8f5d5-rbc9t evicted
 node/k3d-agent-0 drained
 
-$ k3d node delete k3d-agent-0
+```
+
+**Command**
+
+```bash
+k3d node delete k3d-agent-0
+```
+
+**Result**
+
+```text
 INFO[0000] Successfully deleted 1 node(s)!
 
-$ kubectl get nodes                  # still listed, soon NotReady
+```
+
+**Command**
+
+```bash
+kubectl get nodes                  # still listed, soon NotReady
+```
+
+**Result**
+
+```text
 NAME                   STATUS                     ROLES                  AGE     VERSION
 k3d-agent-0            Ready,SchedulingDisabled   <none>                 2m10s   v1.31.5+k3s1
 k3d-k8s-lab-server-0   Ready                      control-plane,master   46h     v1.31.5+k3s1
 
-$ kubectl delete node k3d-agent-0
+```
+
+**Command**
+
+```bash
+kubectl delete node k3d-agent-0
+```
+
+**Result**
+
+```text
 node "k3d-agent-0" deleted
 
-$ kubectl get nodes
+```
+
+**Command**
+
+```bash
+kubectl get nodes
+```
+
+**Result**
+
+```text
 NAME                   STATUS   ROLES                  AGE   VERSION
 k3d-k8s-lab-server-0   Ready    control-plane,master   46h   v1.31.5+k3s1
 ```
@@ -359,8 +665,15 @@ k3d-k8s-lab-server-0   Ready    control-plane,master   46h   v1.31.5+k3s1
 
 ## Clean up
 
-```console
-$ ./platform-engineering/reset.sh
+**Command**
+
+```bash
+./platform-engineering/reset.sh
+```
+
+**Result**
+
+```text
 Removing course rules from the shop namespace
 Applying the baseline Istio config from manifests/istio
 Turning off the backend experiment settings

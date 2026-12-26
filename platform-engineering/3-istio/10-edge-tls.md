@@ -96,43 +96,99 @@ Open connections keep their old session, while new connections get the new certi
 
 You need port 8443 on your machine. Clusters that `provision.sh` built after this module arrived publish it already. For an older cluster, add it once, and k3d rebuilds its load balancer while the cluster keeps running:
 
-```console
-$ docker port k3d-k8s-lab-serverlb | grep 8443 || k3d cluster edit k8s-lab --port-add 8443:8443@loadbalancer
+**Command**
+
+```bash
+docker port k3d-k8s-lab-serverlb | grep 8443 || k3d cluster edit k8s-lab --port-add 8443:8443@loadbalancer
+```
+
+**Result**
+
+```text
 8443/tcp -> 0.0.0.0:8443
 8443/tcp -> [::]:8443
 ```
 
 ### 1. Meet the lab CA
 
-```console
-$ kubectl get clusterissuer
+**Command**
+
+```bash
+kubectl get clusterissuer
+```
+
+**Result**
+
+```text
 NAME         READY   AGE
 lab-ca       True    34h
 selfsigned   True    34h
+```
 
-$ kubectl -n cert-manager get certificate lab-root-ca
+**Command**
+
+```bash
+kubectl -n cert-manager get certificate lab-root-ca
+```
+
+**Result**
+
+```text
 NAME          READY   SECRET        AGE
 lab-root-ca   True    lab-root-ca   34h
 ```
 
 **What you should see.** Two issuers, `selfsigned` and `lab-ca`, both `READY True`, and the root CA certificate also `READY True`. Save the root's public certificate, because curl needs it in a moment to trust the gateway:
 
-```console
-$ kubectl -n cert-manager get secret lab-root-ca -o jsonpath='{.data.ca\.crt}' | base64 -d > /tmp/lab-ca.crt
+**Command**
+
+```bash
+kubectl -n cert-manager get secret lab-root-ca -o jsonpath='{.data.ca\.crt}' | base64 -d > /tmp/lab-ca.crt
+```
+
+**Result**
+
+```text
+No output.
 ```
 
 ### 2. Ask for a certificate
 
-```console
-$ kubectl apply -f platform-engineering/manifests/3.10-certificate.yaml
-certificate.cert-manager.io/shop-tls created
+**Command**
 
-$ kubectl -n shop-ingress get certificate shop-tls -w      # wait for READY True, then Ctrl-C
+```bash
+kubectl apply -f platform-engineering/manifests/3.10-certificate.yaml
+```
+
+**Result**
+
+```text
+certificate.cert-manager.io/shop-tls created
+```
+
+**Command**
+
+```bash
+kubectl -n shop-ingress get certificate shop-tls -w      # wait for READY True, then Ctrl-C
+```
+
+**Result**
+
+```text
 NAME       READY   SECRET     AGE
 shop-tls   True    shop-tls   8s
+```
 
-$ kubectl -n shop-ingress get secret shop-tls -o jsonpath='{.data.tls\.crt}' | base64 -d \
+**Command**
+
+```bash
+kubectl -n shop-ingress get secret shop-tls -o jsonpath='{.data.tls\.crt}' | base64 -d \
   | openssl x509 -noout -issuer -ext subjectAltName -dates
+```
+
+**Result**
+
+```text
 issuer=CN=k8s-lab root CA
 X509v3 Subject Alternative Name: critical
     DNS:shop.local, DNS:localhost
@@ -146,18 +202,52 @@ The `-w` watch keeps running until you press Ctrl-C, and the transcript shows wh
 
 ### 3. Open an HTTPS listener
 
-```console
-$ kubectl apply -f platform-engineering/manifests/3.10-gateway-https.yaml
-gateway.gateway.networking.k8s.io/shop-gateway configured
+**Command**
 
-$ kubectl -n shop-ingress get gateway shop-gateway
+```bash
+kubectl apply -f platform-engineering/manifests/3.10-gateway-https.yaml
+```
+
+**Result**
+
+```text
+gateway.gateway.networking.k8s.io/shop-gateway configured
+```
+
+**Command**
+
+```bash
+kubectl -n shop-ingress get gateway shop-gateway
+```
+
+**Result**
+
+```text
 NAME           CLASS   ADDRESS         PROGRAMMED   AGE
 shop-gateway   istio   192.168.107.2   True         34h
+```
 
-$ curl --cacert /tmp/lab-ca.crt https://localhost:8443/api/version
+**Command**
+
+```bash
+curl --cacert /tmp/lab-ca.crt https://localhost:8443/api/version
+```
+
+**Result**
+
+```json
 {"version":"v1","pod":"backend-v1-54c86bf9b-xqdkd"}
+```
 
-$ curl https://localhost:8443/api/version
+**Command**
+
+```bash
+curl https://localhost:8443/api/version
+```
+
+**Result**
+
+```text
 curl: (60) SSL certificate problem: unable to get local issuer certificate
 More details here: https://curl.se/docs/sslcerts.html
 
@@ -170,9 +260,16 @@ how to fix it, please visit the web page mentioned above.
 
 Now look at the handshake itself:
 
-```console
-$ openssl s_client -connect localhost:8443 -servername shop.local -CAfile /tmp/lab-ca.crt </dev/null 2>/dev/null \
+**Command**
+
+```bash
+openssl s_client -connect localhost:8443 -servername shop.local -CAfile /tmp/lab-ca.crt </dev/null 2>/dev/null \
   | grep -E "subject=|issuer=|Verify return code"
+```
+
+**Result**
+
+```text
 subject=
 issuer=CN=k8s-lab root CA
 Verify return code: 0 (ok)
@@ -182,16 +279,41 @@ One gateway serves many sites from one IP address, so it needs to know which sit
 
 ### 4. Send HTTP visitors to HTTPS
 
-```console
-$ kubectl apply -f platform-engineering/manifests/3.10-redirect.yaml
+**Command**
+
+```bash
+kubectl apply -f platform-engineering/manifests/3.10-redirect.yaml
+```
+
+**Result**
+
+```text
 httproute.gateway.networking.k8s.io/frontend configured
 httproute.gateway.networking.k8s.io/http-to-https created
+```
 
-$ curl -sI http://localhost:8080/api/orders | grep -iE "^HTTP|^location"
+**Command**
+
+```bash
+curl -sI http://localhost:8080/api/orders | grep -iE "^HTTP|^location"
+```
+
+**Result**
+
+```text
 HTTP/1.1 301 Moved Permanently
 location: https://localhost:8443/api/orders
+```
 
-$ curl -sL --cacert /tmp/lab-ca.crt -o /dev/null -w "%{http_code} %{url_effective}\n" http://localhost:8080/api/orders
+**Command**
+
+```bash
+curl -sL --cacert /tmp/lab-ca.crt -o /dev/null -w "%{http_code} %{url_effective}\n" http://localhost:8080/api/orders
+```
+
+**Result**
+
+```text
 200 https://localhost:8443/api/orders
 ```
 
@@ -201,22 +323,76 @@ $ curl -sL --cacert /tmp/lab-ca.crt -o /dev/null -w "%{http_code} %{url_effectiv
 
 Note the certificate's serial number, then throw the Secret away and watch cert-manager replace it:
 
-```console
-$ serial() { openssl s_client -connect localhost:8443 -servername localhost </dev/null 2>/dev/null | openssl x509 -noout -serial; }
-$ serial
-serial=5F7648A9068121416D3586433BD4A45DC2F05A08
+**Command**
 
-$ kubectl -n shop-ingress get pods          # note RESTARTS
+```bash
+serial() { openssl s_client -connect localhost:8443 -servername localhost </dev/null 2>/dev/null | openssl x509 -noout -serial; }
+```
+
+**Result**
+
+```text
+No output.
+```
+
+**Command**
+
+```bash
+serial
+```
+
+**Result**
+
+```text
+serial=5F7648A9068121416D3586433BD4A45DC2F05A08
+```
+
+**Command**
+
+```bash
+kubectl -n shop-ingress get pods          # note RESTARTS
+```
+
+**Result**
+
+```text
 NAME                                  READY   STATUS    RESTARTS   AGE
 shop-gateway-istio-6cf8f9f67f-fwr6p   1/1     Running   0          16s
+```
 
-$ kubectl -n shop-ingress delete secret shop-tls
+**Command**
+
+```bash
+kubectl -n shop-ingress delete secret shop-tls
+```
+
+**Result**
+
+```text
 secret "shop-tls" deleted
+```
 
-$ sleep 5; serial
+**Command**
+
+```bash
+sleep 5; serial
+```
+
+**Result**
+
+```text
 serial=39EA5C6429D081D3294F265385201B75D3C082ED
+```
 
-$ kubectl -n shop-ingress get pods          # RESTARTS has not changed
+**Command**
+
+```bash
+kubectl -n shop-ingress get pods          # RESTARTS has not changed
+```
+
+**Result**
+
+```text
 NAME                                  READY   STATUS    RESTARTS   AGE
 shop-gateway-istio-6cf8f9f67f-fwr6p   1/1     Running   0          29s
 ```
@@ -244,8 +420,15 @@ shop-gateway-istio-6cf8f9f67f-fwr6p   1/1     Running   0          29s
 
 ## Clean up
 
-```console
-$ ./platform-engineering/reset.sh
+**Command**
+
+```bash
+./platform-engineering/reset.sh
+```
+
+**Result**
+
+```text
 Removing course rules from the shop namespace
 Applying the baseline Istio config from manifests/istio
 Turning off the backend experiment settings

@@ -12,8 +12,15 @@ You already know how Kubernetes moves a packet from one pod to another. This mod
 
 `istioctl` does for Istio what `kubectl` does for Kubernetes: it reads the mesh's state and explains it in plain terms. The toolbox brings the client the course ran with in its tests, 1.32.0, so run it from your `./lab.sh shell`:
 
-```console
-$ istioctl version
+**Command**
+
+```bash
+istioctl version
+```
+
+**Result**
+
+```text
 client version: 1.32.0
 control plane version: 1.24.2
 data plane version: 1.24.2 (3 proxies)
@@ -125,8 +132,15 @@ Ambient mode arrived much later, after years of complaints about the cost of sid
 
 **1. Count the containers in a shop pod.**
 
-```console
-$ kubectl -n shop get pods -l app=backend -o jsonpath='{.items[0].spec.containers[*].name}{"\n"}'
+**Command**
+
+```bash
+kubectl -n shop get pods -l app=backend -o jsonpath='{.items[0].spec.containers[*].name}{"\n"}'
+```
+
+**Result**
+
+```text
 backend
 ```
 
@@ -134,8 +148,15 @@ backend
 
 **2. See which pods ztunnel has taken over.**
 
-```console
-$ istioctl ztunnel-config workloads | grep -E "NAMESPACE|shop"
+**Command**
+
+```bash
+istioctl ztunnel-config workloads | grep -E "NAMESPACE|shop"
+```
+
+**Result**
+
+```text
 NAMESPACE     POD NAME                                                  ADDRESS       NODE                 WAYPOINT PROTOCOL
 kube-system   svclb-shop-gateway-istio-e733c05f-4zvvs                   10.42.0.103   k3d-k8s-lab-server-0 None     TCP
 shop-ingress  shop-gateway-istio-858774d7cd-n4n4b                       10.42.0.124   k3d-k8s-lab-server-0 None     TCP
@@ -155,8 +176,15 @@ The `svclb` pod comes from the load balancer built into k3s, which passes the no
 
 **3. See which Services use the waypoint.**
 
-```console
-$ istioctl ztunnel-config services | grep -E "NAMESPACE|shop"
+**Command**
+
+```bash
+istioctl ztunnel-config services | grep -E "NAMESPACE|shop"
+```
+
+**Result**
+
+```text
 NAMESPACE     SERVICE NAME                             SERVICE VIP   WAYPOINT ENDPOINTS
 shop          backend                                  10.43.239.201 waypoint 3/3
 shop          backend-v1                               10.43.22.204  waypoint 2/2
@@ -171,8 +199,15 @@ shop-ingress  shop-gateway-istio                       10.43.62.182  None     1/
 
 The label that does it:
 
-```console
-$ kubectl -n shop get svc backend --show-labels
+**Command**
+
+```bash
+kubectl -n shop get svc backend --show-labels
+```
+
+**Result**
+
+```text
 NAME      TYPE        CLUSTER-IP      EXTERNAL-IP   PORT(S)    AGE   LABELS
 backend   ClusterIP   10.43.239.201   <none>        8000/TCP   34h   app=backend,argocd.argoproj.io/instance=shop-apps,istio.io/use-waypoint=waypoint,metrics=scrape
 ```
@@ -181,8 +216,15 @@ backend   ClusterIP   10.43.239.201   <none>        8000/TCP   34h   app=backend
 
 **4. See the proxy in the response.**
 
-```console
-$ curl -sD - -o /dev/null http://localhost:8080/api/version | grep -iE "server|x-envoy"
+**Command**
+
+```bash
+curl -sD - -o /dev/null http://localhost:8080/api/version | grep -iE "server|x-envoy"
+```
+
+**Result**
+
+```text
 x-envoy-upstream-service-time: 5
 server: istio-envoy
 ```
@@ -194,8 +236,15 @@ server: istio-envoy
 
 **5. Count the proxies istiod manages.**
 
-```console
-$ istioctl proxy-status
+**Command**
+
+```bash
+istioctl proxy-status
+```
+
+**Result**
+
+```text
 NAME                                                 CLUSTER        ISTIOD                    VERSION     SUBSCRIBED TYPES
 shop-gateway-istio-858774d7cd-n4n4b.shop-ingress     Kubernetes     istiod-5c5bf76f-gtmzl     1.24.2      4 (CDS,LDS,EDS,RDS)
 waypoint-b9b76876f-rjx7m.shop                        Kubernetes     istiod-5c5bf76f-gtmzl     1.24.2      4 (CDS,LDS,EDS,WDS)

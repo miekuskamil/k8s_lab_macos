@@ -6,68 +6,104 @@
 
 **You need:** the toolbox shell, in the repo folder. Docker downloads `redis:8.2.2-alpine` (about 30 MB) the first time.
 
-A real app is rarely one container. The `hits` app needs Redis for its shared counter, and it should sit behind a proxy that spreads requests over several copies. Starting those with a dozen `docker run` commands works once, but nobody remembers the flags a week later, and the order matters: an app that starts before its database fails its first requests. Docker Compose describes the whole set in one file, `compose.yaml`, and creates, starts, scales and removes it with one command each. This module runs the app, its Redis and an nginx proxy as one Compose project, and walks through the parts of the file that teams get wrong: healthchecks, start order, variables, profiles and scaling.
+The `hits` app needs Redis to share its counter, and nginx will send requests to the app. Running each container by hand means remembering its options and starting services in the right order. Compose keeps this setup in `compose.yaml` and manages it as one project. In this module you will start the app, Redis and nginx, then check how Compose handles readiness, variables, optional services and scaling.
 
 Time: about 45 minutes. Adds four containers, about 30 MiB together.
 
-```console
-$ ./lab.sh reset docker
+**Command**
+
+```bash
+./lab.sh reset docker
+```
+
+**Result**
+
+```text
 Removing the Docker track's containers, networks, volumes and images
 Done. No course containers, networks or volumes are left.
 ```
 
 ## Concept: a project is a set of services on its own network
 
-Compose turns each entry under `services:` into one or more containers, all of them belonging to a project, here `course-compose`, which the file's `name:` sets. Compose also creates a network for the project, `course-compose_default`, and attaches every service's containers to it. On that network Docker runs a small DNS server that answers each service's name with the addresses of its containers, so the proxy reaches the app as `api` and the app reaches Redis as `redis`, without anyone writing down an IP address. Containers in another project, or the toolbox, sit on other networks and don't see these names at all.
+Each entry under `services:` tells Compose what container to run. The file names this project `course-compose`, and Compose creates the network `course-compose_default` for its services. Docker's DNS server resolves service names on that network: the proxy can reach `api`, and the app can reach `redis`, without fixed IP addresses. Containers outside the project network cannot use those names.
 
-Only the proxy publishes a port, `8884`, on the Docker host. The API and Redis have no published ports, so the only way in from outside is through the proxy, much like an office building with one reception desk and internal phone extensions for everyone behind it. Named volumes, here `data` for Redis, also belong to the project and survive the containers, which module 0.4 explores.
+Only the proxy publishes port `8884` on the Docker host. The API and Redis have no published ports, so outside clients enter through the proxy. The project also owns the named volume `data` for Redis; it survives container replacement, as module 0.4 explains.
 
 ![A Compose project: three services on the project network, one published port, a named volume](../../docs/diagrams/chapters/0.3-compose-project.svg)
 
 Follow one request:
 
-1. curl calls port 8884 on the Docker host, and Docker forwards it to the proxy container's port 80.
+1. `curl` calls port 8884 on the Docker host, and Docker forwards the request to port 80 in the proxy container.
 2. nginx asks Docker's DNS server at `127.0.0.11` for `api` and gets the address of an API container.
 3. The API asks the same DNS server for `redis` and sends it `INCR hits`.
 4. Redis writes the counter to its append-only file in the `data` volume.
 
 ## Concept: start order needs healthchecks
 
-Compose starts containers in the order `depends_on` sets, but a started container isn't a ready one: Redis takes a moment to load its data, and an app that connects in that moment gets an error. So a dependency names a condition. `condition: service_healthy` makes Compose wait until the dependency's healthcheck reports `healthy`, and a healthcheck is a command Docker runs inside the container every few seconds, here `redis-cli ping` for Redis and `/hits healthcheck` for the API, which the image's `HEALTHCHECK` already defines.
+`depends_on` sets the order in which Compose starts services, but a running container may not be ready to accept requests. Redis may still be loading data when the app connects. Setting `condition: service_healthy` makes Compose wait for a passing healthcheck. In this project Redis checks with `redis-cli ping`; the API uses the image's `/hits healthcheck`.
 
 ![Start order: each service waits until the one it depends on reports healthy](../../docs/diagrams/chapters/0.3-start-order.svg)
 
-1. Compose creates the network, the volume and all three containers.
-2. It starts Redis and runs `redis-cli ping` every 2 seconds until the answer is `PONG`.
-3. Redis is healthy, so Compose starts the API, whose healthcheck calls `/healthz`, which itself pings Redis.
-4. The API is healthy, so Compose starts the proxy last, and the first request already finds everything ready.
+1. Compose creates the network, volume and containers.
+2. It starts Redis and checks every two seconds until `redis-cli ping` returns `PONG`.
+3. Compose starts the API after Redis is healthy. The API's check calls `/healthz`, which also checks Redis.
+4. Compose starts the proxy after the API is healthy, so the first request can reach a ready service.
 
-A healthcheck keeps working after the start, too. When Redis dies later, the API's `/healthz` fails, Docker marks the API `unhealthy` after three failed checks, and anyone watching `docker compose ps` sees which part broke.
+Healthchecks continue after startup. In step 4, stopping Redis makes the API's `/healthz` fail; after three failed checks Docker marks the API `unhealthy`, which appears in `docker compose ps`.
 
 ## The bigger picture: Compose and Kubernetes
 
-Compose is how most teams run an app on one machine: a developer's laptop, a CI job that needs a database for its tests, or a small server. The Compose Specification is an open standard now, and the same file drives Docker, Podman and several cloud services. On several machines, teams move to Kubernetes, and the ideas carry over almost one to one: a service becomes a Deployment, its name becomes a Kubernetes Service with a DNS name, a healthcheck becomes a readiness probe, and a named volume becomes a PersistentVolumeClaim. One difference matters: Kubernetes has no `depends_on`, so apps there must retry their connections, which is good practice in Compose too.
+Compose runs a group of containers on one machine, such as a laptop or a CI worker. On a cluster, Kubernetes provides similar pieces: a Deployment runs the app, a Service gives it a stable DNS name, a readiness probe checks when it can receive traffic, and a PersistentVolumeClaim requests storage. Kubernetes has no `depends_on`, so apps must retry connections while their dependencies start. That retry behavior is useful in Compose as well.
 
 ## Why this way
 
-**Why let the image define the API's healthcheck?** The image knows best how to tell that its app works, and every place that runs the image, Compose, `docker run` or a script, gets the check for free. A `healthcheck:` in `compose.yaml` overrides it when one environment needs a different check.
+**Why let the image define the API's healthcheck?** The image can provide a check wherever it runs, whether under Compose or `docker run`. Add `healthcheck:` in `compose.yaml` only when that project needs a different check.
 
-**Why does nginx need `resolver 127.0.0.11` and a variable?** nginx resolves a host name in `proxy_pass` once, at start. With the variable and the resolver, it asks Docker's DNS server again every 5 seconds, so new copies of the API after scaling join the rotation. Without it, nginx keeps sending everything to the one address it learned at start.
+**Why does nginx need `resolver 127.0.0.11` and a variable?** nginx normally resolves the name in `proxy_pass` when it starts. With the variable and resolver, it asks Docker's DNS server again every five seconds. This lets nginx discover API containers added by scaling; without it, nginx may keep using the first address it found.
 
-**Why keep values in `.env`?** The same `compose.yaml` then runs in several places with different ports and versions, and nobody edits the file itself. A variable set in the shell wins over `.env`, which is how CI overrides one value for one run.
+**Why keep values in `.env`?** The same Compose file can use different ports and app versions without being edited. A shell variable takes priority over `.env`, so CI can set a value for one run.
 
-**Why a profile for the debug container?** Tools that you need only sometimes stay in the file, documented and versioned, but `docker compose up` leaves them out until you ask for the profile.
+**Why a profile for the debug container?** It keeps an occasional tool documented with the project but out of the default `docker compose up`. Start it only when you activate its profile.
 
 ## Do it
 
 ### 1. Look at the project
 
-The project lives in the work folder next to a copy of the app, because `build: context: ../app` points there. `COMPOSE_FILE` tells every `docker compose` command which file to use, so the commands stay short and run from the repo folder.
+The work folder contains a copy of the app and the Compose project; its build context points to that copy. Setting `COMPOSE_FILE` lets the commands run from the repository folder without repeating the file path.
 
-```console
-$ mkdir -p platform-engineering/0-docker/work && cp -r platform-engineering/0-docker/lab/app platform-engineering/0-docker/lab/compose platform-engineering/0-docker/work/
-$ export COMPOSE_FILE=platform-engineering/0-docker/work/compose/compose.yaml
-$ cat $COMPOSE_FILE
+**Command**
+
+```bash
+mkdir -p platform-engineering/0-docker/work && cp -r platform-engineering/0-docker/lab/app platform-engineering/0-docker/lab/compose platform-engineering/0-docker/work/
+```
+
+**Result**
+
+```text
+No terminal output.
+```
+
+**Command**
+
+```bash
+export COMPOSE_FILE=platform-engineering/0-docker/work/compose/compose.yaml
+```
+
+**Result**
+
+```text
+No terminal output.
+```
+
+**Command**
+
+```bash
+cat $COMPOSE_FILE
+```
+
+**Result**
+
+```text
 # The hits app behind a proxy, with Redis for the shared counter (module 0.3).
 name: course-compose
 
@@ -114,30 +150,64 @@ services:
 
 volumes:
   data:
+```
 
-$ cat platform-engineering/0-docker/work/compose/.env
+**Command**
+
+```bash
+cat platform-engineering/0-docker/work/compose/.env
+```
+
+**Result**
+
+```text
 # Compose reads this file from the project folder and fills ${...} in compose.yaml with it.
 # A variable set in your shell wins over the value here.
 APP_VERSION=2.0.0
 PROXY_PORT=8884
+```
 
-$ docker compose config --services
+**Command**
+
+```bash
+docker compose config --services
+```
+
+**Result**
+
+```text
 redis
 api
 proxy
+```
 
-$ docker compose config | grep -E 'image: course|VERSION|published'
+**Command**
+
+```bash
+docker compose config | grep -E 'image: course|VERSION|published'
+```
+
+**Result**
+
+```text
     image: course/hits:2.0.0
         VERSION: 2.0.0
         published: "8884"
 ```
 
-**What you should see.** The file names four services, but `config --services` lists three, because `debug` belongs to a profile that isn't active. `docker compose config` prints the file the way Compose understands it, with every `${...}` filled in from `.env`: the API's image becomes `course/hits:2.0.0`, the build argument `VERSION` gets `2.0.0`, and the proxy's port `8884`.
+**What you should see.** The file defines four services, but `config --services` lists three because the `debug` profile is inactive. `docker compose config` shows the resolved values from `.env`: image `course/hits:2.0.0`, build argument `VERSION=2.0.0`, and published port `8884`.
 
 ### 2. Start it and watch the order
 
-```console
-$ docker compose up -d --build 2>&1 | grep -E 'Built|Started|Healthy|Waiting' | uniq
+**Command**
+
+```bash
+docker compose up -d --build 2>&1 | grep -E 'Built|Started|Healthy|Waiting' | uniq
+```
+
+**Result**
+
+```text
  Image course/hits:2.0.0 Built 
  Container course-compose-redis-1 Started 
  Container course-compose-redis-1 Waiting 
@@ -146,123 +216,300 @@ $ docker compose up -d --build 2>&1 | grep -E 'Built|Started|Healthy|Waiting' | 
  Container course-compose-api-1 Waiting 
  Container course-compose-api-1 Healthy 
  Container course-compose-proxy-1 Started 
+```
 
-$ docker compose ps --format 'table {{.Service}}\t{{.Status}}\t{{.Ports}}'
+**Command**
+
+```bash
+docker compose ps --format 'table {{.Service}}\t{{.Status}}\t{{.Ports}}'
+```
+
+**Result**
+
+```text
 SERVICE   STATUS                   PORTS
 api       Up 2 seconds (healthy)   8000/tcp
 proxy     Up Less than a second    0.0.0.0:8884->80/tcp, [::]:8884->80/tcp
 redis     Up 4 seconds (healthy)   6379/tcp
+```
 
-$ for i in 1 2 3; do curl -s --retry 5 --retry-all-errors --retry-delay 1 http://host.docker.internal:8884/; done
+**Command**
+
+```bash
+for i in 1 2 3; do curl -s --retry 5 --retry-all-errors --retry-delay 1 http://host.docker.internal:8884/; done
+```
+
+**Result**
+
+```text
 hello from 672ea65f82a2, visit 1, version 2.0.0
 hello from 672ea65f82a2, visit 2, version 2.0.0
 hello from 672ea65f82a2, visit 3, version 2.0.0
 ```
 
-**What you should see.** Compose builds the API image first. Then the order follows the dependencies exactly: Redis starts, Compose waits until it's `Healthy`, starts the API, waits again, and starts the proxy last. `docker compose ps` shows the health next to each service that has a check; the proxy has none, so it shows only `Up`. The three requests reach the same API container, and the counter climbs from 1 to 3, because it lives in Redis.
+**What you should see.** Compose builds the API, starts Redis and waits for it to become healthy before starting the API. It then waits for the API before starting the proxy. The proxy has no healthcheck, so `ps` shows only `Up`. All three requests reach the same API in this run, while Redis keeps the counter shared.
 
 ### 3. Names on the project network
 
-```console
-$ docker network ls --filter name=course-compose --format '{{.Name}} {{.Driver}}'
-course-compose_default bridge
+**Command**
 
-$ docker compose exec proxy nslookup api. 127.0.0.11 2>/dev/null | grep -A1 'Name:'
+```bash
+docker network ls --filter name=course-compose --format '{{.Name}} {{.Driver}}'
+```
+
+**Result**
+
+```text
+course-compose_default bridge
+```
+
+**Command**
+
+```bash
+docker compose exec proxy nslookup api. 127.0.0.11 2>/dev/null | grep -A1 'Name:'
+```
+
+**Result**
+
+```text
 Name:	api
 Address: 192.168.148.3
+```
 
-$ docker compose exec proxy cat /etc/resolv.conf | grep nameserver
+**Command**
+
+```bash
+docker compose exec proxy cat /etc/resolv.conf | grep nameserver
+```
+
+**Result**
+
+```text
 nameserver 127.0.0.11
+```
 
-$ docker run --rm alpine:3.22.2 sh -c 'nslookup api >/dev/null 2>&1 && echo found || echo "api: no such name"'
+**Command**
+
+```bash
+docker run --rm alpine:3.22.2 sh -c 'nslookup api >/dev/null 2>&1 && echo found || echo "api: no such name"'
+```
+
+**Result**
+
+```text
 api: no such name
 ```
 
-**What you should see.** Compose made one bridge network, `course-compose_default`. Inside the proxy, the name `api` resolves to one address on that network; the final dot in `api.` asks for exactly that name, so no search domain from the host's DNS settings ends up appended. The answer comes from `127.0.0.11`, which Docker writes into every container's `/etc/resolv.conf` on a network that Compose or `docker network create` made. A container started on Docker's default network finds no `api` at all, because service names exist only inside their project's network. Module 0.5 shows where that DNS server lives.
+**What you should see.** Compose created the bridge network `course-compose_default`. From the proxy, `api.` resolves to an address on that network. The final dot requests the exact name rather than letting a DNS search domain add a suffix. Docker puts `127.0.0.11` in the container's resolver settings. A container on the default network cannot resolve `api`, because Compose service names are available only on the project network. Module 0.5 traces this DNS path.
 
 ### 4. Break Redis and watch the healthchecks
 
-```console
-$ docker compose stop redis
+**Command**
+
+```bash
+docker compose stop redis
+```
+
+**Result**
+
+```text
  Container course-compose-redis-1 Stopping 
  Container course-compose-redis-1 Stopped 
+```
 
-$ sleep 20; docker compose ps -a --format 'table {{.Service}}\t{{.Status}}'
+**Command**
+
+```bash
+sleep 20; docker compose ps -a --format 'table {{.Service}}\t{{.Status}}'
+```
+
+**Result**
+
+```text
 SERVICE   STATUS
 api       Up 23 seconds (unhealthy)
 proxy     Up 20 seconds
 redis     Exited (0) 20 seconds ago
+```
 
-$ curl -s -w ' %{http_code}\n' http://host.docker.internal:8884/
+**Command**
+
+```bash
+curl -s -w ' %{http_code}\n' http://host.docker.internal:8884/
+```
+
+**Result**
+
+```text
 redis unavailable: dial tcp: lookup redis on 127.0.0.11:53: no such host
  503
+```
 
-$ docker inspect -f '{{range .State.Health.Log}}{{.ExitCode}} {{.Output}}{{end}}' course-compose-api-1 | tail -2
+**Command**
+
+```bash
+docker inspect -f '{{range .State.Health.Log}}{{.ExitCode}} {{.Output}}{{end}}' course-compose-api-1 | tail -2
+```
+
+**Result**
+
+```text
 1 unhealthy
+```
 
-$ docker compose start redis && sleep 6 && curl -s http://host.docker.internal:8884/
+**Command**
+
+```bash
+docker compose start redis && sleep 6 && curl -s http://host.docker.internal:8884/
+```
+
+**Result**
+
+```text
  Container course-compose-redis-1 Starting 
  Container course-compose-redis-1 Started 
 hello from 672ea65f82a2, visit 4, version 2.0.0
 ```
 
-**What you should see.** With Redis stopped, the API fails its healthcheck three times in a row, 5 seconds apart, and Docker marks it `unhealthy` about 15 to 20 seconds later. The proxy still forwards requests, and the API answers each with `503` and the reason, which holds a surprise: `lookup redis on 127.0.0.11:53: no such host`. Docker's DNS server answers only for running containers, so a stopped service vanishes from DNS instead of refusing connections, and the error reads like a typo in the name. The health log keeps the last checks with their exit code `1` and output `unhealthy`. After `start redis`, the API recovers and the counter continues at 4, because Redis wrote every increment to its append-only file in the `data` volume. Compose doesn't restart an unhealthy container by itself; a restart policy or an orchestrator does that.
+**What you should see.** With Redis stopped, the API's checks fail and Docker marks it `unhealthy` after about 15 to 20 seconds. The proxy still sends requests, and the API returns `503` because Docker DNS no longer has a running `redis` container to resolve. The health log records the failed check. Starting Redis makes the API healthy again, and the counter continues at 4 because Redis stored it in the `data` volume. Compose reports unhealthy status but does not restart a container for that reason alone.
 
 ### 5. Variables: .env and the shell
 
-```console
-$ APP_VERSION=2.1.0 docker compose config | grep -E 'image: course|VERSION'
+**Command**
+
+```bash
+APP_VERSION=2.1.0 docker compose config | grep -E 'image: course|VERSION'
+```
+
+**Result**
+
+```text
     image: course/hits:2.1.0
         VERSION: 2.1.0
+```
 
-$ APP_VERSION=2.1.0 docker compose up -d --build api 2>&1 | grep -E 'Built|Recreated|Started' | uniq
+**Command**
+
+```bash
+APP_VERSION=2.1.0 docker compose up -d --build api 2>&1 | grep -E 'Built|Recreated|Started' | uniq
+```
+
+**Result**
+
+```text
  Image course/hits:2.1.0 Built 
  Container course-compose-api-1 Recreated 
  Container course-compose-api-1 Started 
+```
 
-$ curl -s --retry 5 --retry-all-errors --retry-delay 1 http://host.docker.internal:8884/
+**Command**
+
+```bash
+curl -s --retry 5 --retry-all-errors --retry-delay 1 http://host.docker.internal:8884/
+```
+
+**Result**
+
+```text
 hello from 519cb8f88a8d, visit 5, version 2.1.0
 ```
 
-**What you should see.** The shell's `APP_VERSION=2.1.0` wins over the `2.0.0` from `.env`, so Compose builds `course/hits:2.1.0` and recreates only the API container, because only its definition changed. Redis and the proxy keep running. The counter keeps counting across the new version, and the proxy finds the new API container under the same name.
+**What you should see.** The shell value `APP_VERSION=2.1.0` overrides `.env`. Compose builds `course/hits:2.1.0` and replaces the API container; Redis and the proxy keep running. The shared counter continues, and the proxy still reaches the API by its service name.
 
 ### 6. Scale the API
 
-```console
-$ APP_VERSION=2.1.0 docker compose up -d --scale api=3 2>&1 | grep -E 'api-[0-9]+ +Started' | uniq
+**Command**
+
+```bash
+APP_VERSION=2.1.0 docker compose up -d --scale api=3 2>&1 | grep -E 'api-[0-9]+ +Started' | uniq
+```
+
+**Result**
+
+```text
  Container course-compose-api-2 Started 
  Container course-compose-api-3 Started 
+```
 
-$ docker compose exec proxy nslookup api. 127.0.0.11 2>/dev/null | grep -c '^Address: '
+**Command**
+
+```bash
+docker compose exec proxy nslookup api. 127.0.0.11 2>/dev/null | grep -c '^Address: '
+```
+
+**Result**
+
+```text
 3
+```
 
-$ sleep 6; for i in $(seq 1 9); do curl -s http://host.docker.internal:8884/; done | awk '{print $3}' | sort | uniq -c
+**Command**
+
+```bash
+sleep 6; for i in $(seq 1 9); do curl -s http://host.docker.internal:8884/; done | awk '{print $3}' | sort | uniq -c
+```
+
+**Result**
+
+```text
       2 519cb8f88a8d,
       3 751cb7d8bdcf,
       4 b37797376a5d,
 ```
 
-**What you should see.** Compose starts `api-2` and `api-3` next to the existing one, and Docker's DNS server now answers `api` with three addresses. nginx asks again after its 5-second cache runs out and spreads the nine requests over the three containers, because nginx takes the addresses in turn; the split is rarely exactly even, since the first requests may still use the old single address. The counter stays one shared count, because every copy talks to the same Redis.
+**What you should see.** Compose adds `api-2` and `api-3`, and Docker DNS returns three addresses for `api`. After its five-second cache expires, nginx refreshes the addresses and sends requests to the API copies. The counts may not split evenly because some early requests can still use the first address. Redis keeps one shared counter for all copies.
 
 ### 7. A profile for the tools you need sometimes
 
-```console
-$ docker compose --profile debug up -d debug 2>&1 | grep -E 'debug-1 +Started' | uniq
+**Command**
+
+```bash
+docker compose --profile debug up -d debug 2>&1 | grep -E 'debug-1 +Started' | uniq
+```
+
+**Result**
+
+```text
  Container course-compose-debug-1 Started 
+```
 
-$ docker compose exec debug wget -qO- http://api:8000/healthz
+**Command**
+
+```bash
+docker compose exec debug wget -qO- http://api:8000/healthz
+```
+
+**Result**
+
+```text
 ok
+```
 
-$ docker compose exec debug wget -qO- http://proxy/ | cut -d, -f2,3
+**Command**
+
+```bash
+docker compose exec debug wget -qO- http://proxy/ | cut -d, -f2,3
+```
+
+**Result**
+
+```text
  visit 15, version 2.1.0
 ```
 
-**What you should see.** The `debug` container joins the same project network, so it reaches the API directly by name, past the proxy, which is handy to tell whether a problem sits in the proxy or in the app. It stays out of every plain `docker compose up`.
+**What you should see.** The `debug` container joins the project network and can call the API directly. Comparing that result with a request through nginx helps tell whether a fault is in the proxy or the app. The profile keeps this container out of the default start.
 
 ### 8. Stop, start again, and remove
 
-```console
-$ docker compose --profile debug down 2>&1 | grep -E 'Removed' | uniq | sort
+**Command**
+
+```bash
+docker compose --profile debug down 2>&1 | grep -E 'Removed' | uniq | sort
+```
+
+**Result**
+
+```text
  Container course-compose-api-1 Removed 
  Container course-compose-api-2 Removed 
  Container course-compose-api-3 Removed 
@@ -270,29 +517,63 @@ $ docker compose --profile debug down 2>&1 | grep -E 'Removed' | uniq | sort
  Container course-compose-proxy-1 Removed 
  Container course-compose-redis-1 Removed 
  Network course-compose_default Removed 
+```
 
-$ docker volume ls --filter name=course-compose --format '{{.Name}}'
+**Command**
+
+```bash
+docker volume ls --filter name=course-compose --format '{{.Name}}'
+```
+
+**Result**
+
+```text
 course-compose_data
+```
 
-$ APP_VERSION=2.1.0 docker compose up -d 2>&1 | grep -c Started; curl -s --retry 5 --retry-all-errors --retry-delay 1 http://host.docker.internal:8884/
+**Command**
+
+```bash
+APP_VERSION=2.1.0 docker compose up -d 2>&1 | grep -c Started; curl -s --retry 5 --retry-all-errors --retry-delay 1 http://host.docker.internal:8884/
+```
+
+**Result**
+
+```text
 3
 hello from 100ebe04b3bc, visit 16, version 2.1.0
+```
 
-$ docker compose down -v 2>&1 | grep -E 'Volume|Network' | uniq
+**Command**
+
+```bash
+docker compose down -v 2>&1 | grep -E 'Volume|Network' | uniq
+```
+
+**Result**
+
+```text
  Volume course-compose_data Removing 
  Network course-compose_default Removing 
  Volume course-compose_data Removed 
  Network course-compose_default Removed 
 ```
 
-**What you should see.** `down` removes the containers and the network, but the `course-compose_data` volume stays, so after `up` the counter carries on from where it was. `down -v` also removes the volume, and with it the counter. Use `down -v` deliberately: it's the one Compose command that deletes data.
+**What you should see.** `down` removes the containers and network but leaves `course-compose_data`, so the counter is still there after `up`. `down -v` also deletes the volume and its data. Use that option only when you intend to remove the stored data.
 
 ## Tasks
 
 ### Task 0.3.1: wait for a healthy database
 
-```console
-$ ./lab.sh task setup 0.3.1
+**Command**
+
+```bash
+./lab.sh task setup 0.3.1
+```
+
+**Result**
+
+```text
 == setup task 0.3.1
 Edit platform-engineering/0-docker/work/task-0.3.1/compose.yaml, then start it with docker compose -f platform-engineering/0-docker/work/task-0.3.1/compose.yaml up -d
 ```
@@ -304,9 +585,27 @@ Edit platform-engineering/0-docker/work/task-0.3.1/compose.yaml, then start it w
 
 A `healthcheck` on `redis`, `depends_on` with `condition: service_healthy` on `app`, and a `ports` entry.
 
-```console
-$ cp platform-engineering/0-docker/work/task-0.3.1/solution.yaml platform-engineering/0-docker/work/task-0.3.1/compose.yaml
-$ cat platform-engineering/0-docker/work/task-0.3.1/compose.yaml
+**Command**
+
+```bash
+cp platform-engineering/0-docker/work/task-0.3.1/solution.yaml platform-engineering/0-docker/work/task-0.3.1/compose.yaml
+```
+
+**Result**
+
+```text
+No terminal output.
+```
+
+**Command**
+
+```bash
+cat platform-engineering/0-docker/work/task-0.3.1/compose.yaml
+```
+
+**Result**
+
+```text
 name: course-task-compose
 
 services:
@@ -327,7 +626,17 @@ services:
       interval: 2s
       timeout: 2s
       retries: 5
-$ docker compose -f platform-engineering/0-docker/work/task-0.3.1/compose.yaml up -d --wait 2>&1 | tail -3
+```
+
+**Command**
+
+```bash
+docker compose -f platform-engineering/0-docker/work/task-0.3.1/compose.yaml up -d --wait 2>&1 | tail -3
+```
+
+**Result**
+
+```text
  Container course-task-compose-app-1 Waiting 
  Container course-task-compose-redis-1 Healthy 
  Container course-task-compose-app-1 Healthy 
@@ -337,8 +646,15 @@ $ docker compose -f platform-engineering/0-docker/work/task-0.3.1/compose.yaml u
 
 </details>
 
-```console
-$ ./lab.sh task check 0.3.1
+**Command**
+
+```bash
+./lab.sh task check 0.3.1
+```
+
+**Result**
+
+```text
 == check task 0.3.1
   PASS  redis of course-task-compose runs and is healthy
   PASS  its healthcheck runs redis-cli ping
@@ -349,8 +665,15 @@ $ ./lab.sh task check 0.3.1
 
 ### Task 0.3.2: three copies behind the proxy
 
-```console
-$ ./lab.sh task setup 0.3.2
+**Command**
+
+```bash
+./lab.sh task setup 0.3.2
+```
+
+**Result**
+
+```text
 == setup task 0.3.2
 course-compose-api-1 Up 2 seconds (healthy)
 course-compose-proxy-1 Up Less than a second
@@ -364,10 +687,27 @@ course-compose-redis-1 Up 5 seconds (healthy)
 
 `--scale` sets the number of containers for a service, and the proxy finds them through Docker's DNS server.
 
-```console
-$ docker compose -f platform-engineering/0-docker/work/compose/compose.yaml up -d --scale api=3 --wait 2>&1 | tail -1
+**Command**
+
+```bash
+docker compose -f platform-engineering/0-docker/work/compose/compose.yaml up -d --scale api=3 --wait 2>&1 | tail -1
+```
+
+**Result**
+
+```text
  Container course-compose-api-1 Healthy 
-$ sleep 6; for i in $(seq 1 9); do curl -s http://host.docker.internal:8884/; done | awk '{print $3}' | sort | uniq -c
+```
+
+**Command**
+
+```bash
+sleep 6; for i in $(seq 1 9); do curl -s http://host.docker.internal:8884/; done | awk '{print $3}' | sort | uniq -c
+```
+
+**Result**
+
+```text
       4 c7a1c3ecd32e,
       4 d1c5f3e631da,
       1 e7cf1e1e3528,
@@ -375,8 +715,15 @@ $ sleep 6; for i in $(seq 1 9); do curl -s http://host.docker.internal:8884/; do
 
 </details>
 
-```console
-$ ./lab.sh task check 0.3.2
+**Command**
+
+```bash
+./lab.sh task check 0.3.2
+```
+
+**Result**
+
+```text
 == check task 0.3.2
   PASS  three api containers of course-compose run
   PASS  compose.yaml still names one api service with no replicas setting
@@ -386,8 +733,15 @@ $ ./lab.sh task check 0.3.2
 
 ### Task 0.3.3: keep a tool out of the default start
 
-```console
-$ ./lab.sh task setup 0.3.3
+**Command**
+
+```bash
+./lab.sh task setup 0.3.3
+```
+
+**Result**
+
+```text
 == setup task 0.3.3
 Edit platform-engineering/0-docker/work/task-0.3.3/compose.yaml and add platform-engineering/0-docker/work/task-0.3.3/.env, then start the project.
 ```
@@ -399,19 +753,65 @@ Edit platform-engineering/0-docker/work/task-0.3.3/compose.yaml and add platform
 
 `profiles: [debug]` on `tools`, `${WEB_PORT}` in the port mapping, and an `.env` file next to `compose.yaml`.
 
-```console
-$ cp platform-engineering/0-docker/work/task-0.3.3/solution.yaml platform-engineering/0-docker/work/task-0.3.3/compose.yaml
-$ echo WEB_PORT=8894 > platform-engineering/0-docker/work/task-0.3.3/.env
-$ docker compose -f platform-engineering/0-docker/work/task-0.3.3/compose.yaml up -d --wait 2>&1 | tail -1
+**Command**
+
+```bash
+cp platform-engineering/0-docker/work/task-0.3.3/solution.yaml platform-engineering/0-docker/work/task-0.3.3/compose.yaml
+```
+
+**Result**
+
+```text
+No terminal output.
+```
+
+**Command**
+
+```bash
+echo WEB_PORT=8894 > platform-engineering/0-docker/work/task-0.3.3/.env
+```
+
+**Result**
+
+```text
+No terminal output.
+```
+
+**Command**
+
+```bash
+docker compose -f platform-engineering/0-docker/work/task-0.3.3/compose.yaml up -d --wait 2>&1 | tail -1
+```
+
+**Result**
+
+```text
  Container course-task-profiles-web-1 Healthy 
-$ docker compose -f platform-engineering/0-docker/work/task-0.3.3/compose.yaml config --services
+```
+
+**Command**
+
+```bash
+docker compose -f platform-engineering/0-docker/work/task-0.3.3/compose.yaml config --services
+```
+
+**Result**
+
+```text
 web
 ```
 
 </details>
 
-```console
-$ ./lab.sh task check 0.3.3
+**Command**
+
+```bash
+./lab.sh task check 0.3.3
+```
+
+**Result**
+
+```text
 == check task 0.3.3
   PASS  without a profile, the project lists only web
   PASS  with --profile debug, it lists tools too
@@ -441,11 +841,29 @@ $ ./lab.sh task check 0.3.3
 
 ## Clean up
 
-```console
-$ unset COMPOSE_FILE
-$ ./lab.sh reset docker
+**Command**
+
+```bash
+unset COMPOSE_FILE
+```
+
+**Result**
+
+```text
+No terminal output.
+```
+
+**Command**
+
+```bash
+./lab.sh reset docker
+```
+
+**Result**
+
+```text
 Removing the Docker track's containers, networks, volumes and images
 Done. No course containers, networks or volumes are left.
 ```
 
-This removes the projects, their networks and volumes, the `course/hits` images and the work folder. The `redis:8.2.2-alpine` image stays for the later modules.
+This removes the projects, networks, volumes, `course/hits` images and work folder. The `redis:8.2.2-alpine` image remains for later modules.

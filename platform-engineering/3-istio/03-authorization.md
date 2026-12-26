@@ -99,8 +99,15 @@ The habit that pays off most is "deny by default", where you start with nothing 
 
 **1. Deploy a client with its own identity.**
 
-```console
-$ cat platform-engineering/manifests/3.3-course-client.yaml
+**Command**
+
+```bash
+cat platform-engineering/manifests/3.3-course-client.yaml
+```
+
+**Result**
+
+```yaml
 # A curl pod inside the mesh, in the "shop" namespace, with its own identity.
 # It is not the frontend, so the lab's policies refuse it until you write a rule for it.
 apiVersion: v1
@@ -147,12 +154,30 @@ spec:
             allowPrivilegeEscalation: false
             capabilities:
               drop: ["ALL"]
+```
 
-$ kubectl apply -f platform-engineering/manifests/3.3-course-client.yaml
+**Command**
+
+```bash
+kubectl apply -f platform-engineering/manifests/3.3-course-client.yaml
+```
+
+**Result**
+
+```text
 serviceaccount/course-client created
 deployment.apps/course-client created
+```
 
-$ kubectl -n shop rollout status deploy/course-client
+**Command**
+
+```bash
+kubectl -n shop rollout status deploy/course-client
+```
+
+**Result**
+
+```text
 Waiting for deployment "course-client" rollout to finish: 0 of 1 updated replicas are available...
 deployment "course-client" successfully rolled out
 ```
@@ -161,11 +186,27 @@ deployment "course-client" successfully rolled out
 
 **2. The waypoint refuses it at L7.**
 
-```console
-$ kubectl -n shop exec deploy/course-client -- curl -s -w " [%{http_code}]\n" http://backend:8000/api/version
-RBAC: access denied [403]
+**Command**
 
-$ kubectl -n shop exec deploy/course-client -- curl -s -o /dev/null -w "frontend [%{http_code}]\n" http://frontend:3000/healthz
+```bash
+kubectl -n shop exec deploy/course-client -- curl -s -w " [%{http_code}]\n" http://backend:8000/api/version
+```
+
+**Result**
+
+```text
+RBAC: access denied [403]
+```
+
+**Command**
+
+```bash
+kubectl -n shop exec deploy/course-client -- curl -s -o /dev/null -w "frontend [%{http_code}]\n" http://frontend:3000/healthz
+```
+
+**Result**
+
+```text
 frontend [200]
 ```
 
@@ -173,8 +214,15 @@ frontend [200]
 
 **3. Allow exactly one call.**
 
-```console
-$ cat platform-engineering/manifests/3.3-allow-course-client.yaml
+**Command**
+
+```bash
+cat platform-engineering/manifests/3.3-allow-course-client.yaml
+```
+
+**Result**
+
+```yaml
 # L7 rule enforced by the waypoint: the course-client identity may call
 # GET /api/version on the backend, and nothing else.
 # ALLOW policies add up, so this works next to the lab's backend-allow-frontend policy.
@@ -198,15 +246,53 @@ spec:
         - operation:
             methods: ["GET"]
             paths: ["/api/version"]
+```
 
-$ kubectl apply -f platform-engineering/manifests/3.3-allow-course-client.yaml
+**Command**
+
+```bash
+kubectl apply -f platform-engineering/manifests/3.3-allow-course-client.yaml
+```
+
+**Result**
+
+```text
 authorizationpolicy.security.istio.io/backend-allow-course-client created
+```
 
-$ sleep 5
-$ kubectl -n shop exec deploy/course-client -- curl -s -w " [%{http_code}]\n" http://backend:8000/api/version
+**Command**
+
+```bash
+sleep 5
+```
+
+**Result**
+
+```text
+No output.
+```
+
+**Command**
+
+```bash
+kubectl -n shop exec deploy/course-client -- curl -s -w " [%{http_code}]\n" http://backend:8000/api/version
+```
+
+**Result**
+
+```text
 {"version":"v1","pod":"backend-v1-54c86bf9b-vssp2"} [200]
+```
 
-$ kubectl -n shop exec deploy/course-client -- curl -s -w " [%{http_code}]\n" http://backend:8000/api/orders
+**Command**
+
+```bash
+kubectl -n shop exec deploy/course-client -- curl -s -w " [%{http_code}]\n" http://backend:8000/api/orders
+```
+
+**Result**
+
+```text
 RBAC: access denied [403]
 ```
 
@@ -214,21 +300,66 @@ RBAC: access denied [403]
 
 **4. Find the bypass.**
 
-```console
-$ BACKEND_IP=$(kubectl -n shop get pod -l app=backend,version=v1 -o jsonpath='{.items[0].status.podIP}')
-$ kubectl -n shop exec deploy/course-client -- curl -s -m 5 -o /dev/null -w "%{http_code}\n" http://$BACKEND_IP:8000/api/orders
+**Command**
+
+```bash
+BACKEND_IP=$(kubectl -n shop get pod -l app=backend,version=v1 -o jsonpath='{.items[0].status.podIP}')
+```
+
+**Result**
+
+```text
+No output.
+```
+
+**Command**
+
+```bash
+kubectl -n shop exec deploy/course-client -- curl -s -m 5 -o /dev/null -w "%{http_code}\n" http://$BACKEND_IP:8000/api/orders
+```
+
+**Result**
+
+```text
 000
 command terminated with exit code 56
 ```
 
 **What you should see.** `000`, then `command terminated with exit code 56`, which means the backend side reset the connection. The client dialled a pod IP, so no waypoint took part, and the backend's ztunnel checked the L4 policy instead. That policy admits only the waypoint, so ztunnel closed the connection. Now remove that policy:
 
-```console
-$ kubectl -n shop delete authorizationpolicy backend-only-from-waypoint
-authorizationpolicy.security.istio.io "backend-only-from-waypoint" deleted
+**Command**
 
-$ sleep 10
-$ kubectl -n shop exec deploy/course-client -- curl -s -m 5 -o /dev/null -w "%{http_code}\n" http://$BACKEND_IP:8000/api/orders
+```bash
+kubectl -n shop delete authorizationpolicy backend-only-from-waypoint
+```
+
+**Result**
+
+```text
+authorizationpolicy.security.istio.io "backend-only-from-waypoint" deleted
+```
+
+**Command**
+
+```bash
+sleep 10
+```
+
+**Result**
+
+```text
+No output.
+```
+
+**Command**
+
+```bash
+kubectl -n shop exec deploy/course-client -- curl -s -m 5 -o /dev/null -w "%{http_code}\n" http://$BACKEND_IP:8000/api/orders
+```
+
+**Result**
+
+```text
 200
 ```
 
@@ -236,15 +367,42 @@ $ kubectl -n shop exec deploy/course-client -- curl -s -m 5 -o /dev/null -w "%{h
 
 **5. Close it again.**
 
-```console
-$ kubectl apply -f manifests/istio/security.yaml
+**Command**
+
+```bash
+kubectl apply -f manifests/istio/security.yaml
+```
+
+**Result**
+
+```text
 peerauthentication.security.istio.io/default configured
 authorizationpolicy.security.istio.io/redis-allow-backend configured
 authorizationpolicy.security.istio.io/backend-allow-frontend configured
 authorizationpolicy.security.istio.io/backend-only-from-waypoint created
+```
 
-$ sleep 10
-$ kubectl -n shop exec deploy/course-client -- curl -s -m 5 -o /dev/null -w "%{http_code}\n" http://$BACKEND_IP:8000/api/orders
+**Command**
+
+```bash
+sleep 10
+```
+
+**Result**
+
+```text
+No output.
+```
+
+**Command**
+
+```bash
+kubectl -n shop exec deploy/course-client -- curl -s -m 5 -o /dev/null -w "%{http_code}\n" http://$BACKEND_IP:8000/api/orders
+```
+
+**Result**
+
+```text
 000
 command terminated with exit code 56
 ```
@@ -255,8 +413,15 @@ command terminated with exit code 56
 
 1. Read ztunnel's log. After step 4, with the policy in place, run:
 
-   ```console
-   $ kubectl -n istio-system logs ds/ztunnel --tail=100 | grep course-client | tail -3
+   **Command**
+
+   ```bash
+   kubectl -n istio-system logs ds/ztunnel --tail=100 | grep course-client | tail -3
+   ```
+
+   **Result**
+
+   ```text
    2026-11-14T22:44:28.300631Z	info	access	connection complete	src.addr=10.42.0.135:59290 src.workload="course-client-b7478cb8b-jh9w4" src.namespace="shop" src.identity="spiffe://cluster.local/ns/shop/sa/course-client" dst.addr=10.42.0.75:15008 dst.hbone_addr=10.42.0.75:8000 dst.workload="backend-v1-54c86bf9b-jqnzh" dst.namespace="shop" dst.identity="spiffe://cluster.local/ns/shop/sa/backend" direction="outbound" bytes_sent=89 bytes_recv=455 duration="2ms"
    2026-11-14T22:44:38.649263Z	error	access	connection complete	src.addr=10.42.0.135:47916 src.workload="course-client-b7478cb8b-jh9w4" src.namespace="shop" src.identity="spiffe://cluster.local/ns/shop/sa/course-client" dst.addr=10.42.0.75:15008 dst.hbone_addr=10.42.0.75:8000 dst.service="backend-v1.shop.svc.cluster.local" dst.workload="backend-v1-54c86bf9b-jqnzh" dst.namespace="shop" dst.identity="spiffe://cluster.local/ns/shop/sa/backend" direction="inbound" bytes_sent=0 bytes_recv=0 duration="0ms" error="connection closed due to policy rejection: allow policies exist, but none allowed"
    2026-11-14T22:44:38.649338Z	error	access	connection complete	src.addr=10.42.0.135:50792 src.workload="course-client-b7478cb8b-jh9w4" src.namespace="shop" src.identity="spiffe://cluster.local/ns/shop/sa/course-client" dst.addr=10.42.0.75:15008 dst.hbone_addr=10.42.0.75:8000 dst.workload="backend-v1-54c86bf9b-jqnzh" dst.namespace="shop" dst.identity="spiffe://cluster.local/ns/shop/sa/backend" direction="outbound" bytes_sent=0 bytes_recv=0 duration="0ms" error="http status: 401 Unauthorized"
@@ -280,11 +445,28 @@ command terminated with exit code 56
    Which `source_workload` carries the 403s? The query uses `increase` over 5 minutes, which counts requests even when you sent them in one short burst, while a `rate` over 1 minute shows nothing once the burst is older than a minute.
 5. Is Redis reachable from `course-client`? Try a port check, then real data:
 
-   ```console
-   $ kubectl -n shop exec deploy/course-client -- nc -zv -w 3 redis 6379
-   redis (10.43.100.21:6379) open
+   **Command**
 
-   $ kubectl -n shop exec deploy/course-client -- sh -c "printf 'PING\r\n' | nc -w 3 redis 6379"
+   ```bash
+   kubectl -n shop exec deploy/course-client -- nc -zv -w 3 redis 6379
+   ```
+
+   **Result**
+
+   ```text
+   redis (10.43.100.21:6379) open
+   ```
+
+   **Command**
+
+   ```bash
+   kubectl -n shop exec deploy/course-client -- sh -c "printf 'PING\r\n' | nc -w 3 redis 6379"
+   ```
+
+   **Result**
+
+   ```text
+   No output.
    ```
 
    The port check says `open`, but `PING` gets no `+PONG` back. Why? Hint: ask yourself which process accepted the TCP handshake. Look at the ztunnel log lines for `dst.service="redis..."`. What does this mean for port scans as a security test inside an ambient mesh?
@@ -313,8 +495,15 @@ command terminated with exit code 56
 
 ## Clean up
 
-```console
-$ ./platform-engineering/reset.sh
+**Command**
+
+```bash
+./platform-engineering/reset.sh
+```
+
+**Result**
+
+```text
 Removing course rules from the shop namespace
 Applying the baseline Istio config from manifests/istio
 Turning off the backend experiment settings

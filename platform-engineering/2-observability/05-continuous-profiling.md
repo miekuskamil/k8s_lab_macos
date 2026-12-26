@@ -6,9 +6,7 @@
 
 **You need:** the lab running (`./lab.sh start` starts or repairs it), `helm`, internet access for the chart, and about 350 MB of free memory.
 
-Metrics tell you a service uses a whole CPU core, and traces tell you which request was slow, but neither tells you *which line of code* burns the CPU or fills the memory. A **profile** answers that question, because it records which functions used the CPU or the memory, and how much.
-
-**Continuous profiling** collects profiles from every service all the time, so you look at last Tuesday's 3 a.m. spike after the fact instead of trying to reproduce it, which is why people call profiles the fourth signal, next to metrics, logs and traces. In this module you install **Grafana Pyroscope**, a database for profiles, opt a Go app into profiling with two annotations, and read the flame graphs.
+Metrics can point to high CPU use, and traces can identify a slow request, but neither shows which functions used the resources. A **profile** records where a program spends CPU time or allocates memory. **Continuous profiling** collects these samples over time, so you can inspect a past spike instead of trying to reproduce it. This module installs **Grafana Pyroscope**, enables profiling for a Go app with two annotations, and uses flame graphs to find the expensive code.
 
 Time: about 35 minutes. Adds about 350 MB of memory while it runs.
 
@@ -65,14 +63,31 @@ The tools have settled on open formats: Pyroscope, now part of Grafana, stores p
 
 ### 1. Install Pyroscope
 
-```console
-$ helm repo add grafana https://grafana.github.io/helm-charts && helm repo update grafana
+**Command**
+
+```bash
+helm repo add grafana https://grafana.github.io/helm-charts && helm repo update grafana
+```
+
+**Result**
+
+```text
 "grafana" already exists with the same configuration, skipping
 Hang tight while we grab the latest from your chart repositories...
 ...Successfully got an update from the "grafana" chart repository
 Update Complete. ⎈Happy Helming!⎈
 
-$ cat platform-engineering/manifests/2.5-pyroscope-values.yaml
+```
+
+**Command**
+
+```bash
+cat platform-engineering/manifests/2.5-pyroscope-values.yaml
+```
+
+**Result**
+
+```text
 # Pyroscope in single-binary mode, plus the chart's Alloy agent, which discovers pods
 # with profiles.grafana.com/* annotations and pulls their pprof profiles.
 pyroscope:
@@ -88,8 +103,18 @@ alloy:
       requests: {cpu: 20m, memory: 64Mi}
       limits: {memory: 256Mi}
 
-$ helm install pyroscope grafana/pyroscope --version 2.4.2 -n course-profiling --create-namespace \
+```
+
+**Command**
+
+```bash
+helm install pyroscope grafana/pyroscope --version 2.4.2 -n course-profiling --create-namespace \
   -f platform-engineering/manifests/2.5-pyroscope-values.yaml --wait
+```
+
+**Result**
+
+```text
 NAME: pyroscope
 LAST DEPLOYED: Sun Nov 15 11:03:11 2026
 NAMESPACE: course-profiling
@@ -101,12 +126,32 @@ NOTES:
 Thanks for deploying Grafana Pyroscope.
 ...
 
-$ kubectl -n course-profiling get pods
+```
+
+**Command**
+
+```bash
+kubectl -n course-profiling get pods
+```
+
+**Result**
+
+```text
 NAME                READY   STATUS    RESTARTS   AGE
 pyroscope-0         1/1     Running   0          60s
 pyroscope-alloy-0   2/2     Running   0          60s
 
-$ kubectl get clusterrole pyroscope-alloy
+```
+
+**Command**
+
+```bash
+kubectl get clusterrole pyroscope-alloy
+```
+
+**Result**
+
+```text
 NAME              CREATED AT
 pyroscope-alloy   2026-11-15T11:03:11Z
 ```
@@ -120,8 +165,15 @@ Alloy got a **ClusterRole**, because it watches pods in every namespace.
 
 ### 2. Opt an app in
 
-```console
-$ cat platform-engineering/manifests/2.5-podinfo.yaml
+**Command**
+
+```bash
+cat platform-engineering/manifests/2.5-podinfo.yaml
+```
+
+**Result**
+
+```text
 # Module 2.5: a Go app with pprof built in. --stress-cpu burns one CPU core on purpose,
 # so the flame graph has a clear culprit. The annotations opt the pod into profiling.
 apiVersion: apps/v1
@@ -155,13 +207,43 @@ spec:
             requests: {cpu: 50m, memory: 64Mi}
             limits: {cpu: 500m, memory: 128Mi}
 
-$ kubectl apply -f platform-engineering/manifests/2.5-podinfo.yaml
+```
+
+**Command**
+
+```bash
+kubectl apply -f platform-engineering/manifests/2.5-podinfo.yaml
+```
+
+**Result**
+
+```text
 deployment.apps/podinfo created
 
-$ kubectl -n course-profiling rollout status deploy/podinfo
+```
+
+**Command**
+
+```bash
+kubectl -n course-profiling rollout status deploy/podinfo
+```
+
+**Result**
+
+```text
 deployment "podinfo" successfully rolled out
 
-$ kubectl -n course-profiling exec deploy/podinfo -- wget -qO- localhost:9898/debug/pprof/ | head -5
+```
+
+**Command**
+
+```bash
+kubectl -n course-profiling exec deploy/podinfo -- wget -qO- localhost:9898/debug/pprof/ | head -5
+```
+
+**Result**
+
+```text
 <html>
 <head>
 <title>/debug/pprof/</title>
@@ -197,8 +279,15 @@ Memory profiles sample too, but they count bytes instead of time: Go records the
 
 ### 3. Find the hot code
 
-```console
-$ kubectl apply -f platform-engineering/manifests/2.5-pyroscope-datasource.yaml
+**Command**
+
+```bash
+kubectl apply -f platform-engineering/manifests/2.5-pyroscope-datasource.yaml
+```
+
+**Result**
+
+```text
 configmap/course-pyroscope-datasource created
 ```
 
@@ -213,8 +302,15 @@ Wait a minute, then follow these steps:
 
 Check it against `kubectl`:
 
-```console
-$ kubectl top pod -n course-profiling -l app=podinfo
+**Command**
+
+```bash
+kubectl top pod -n course-profiling -l app=podinfo
+```
+
+**Result**
+
+```text
 NAME                       CPU(cores)   MEMORY(bytes)
 podinfo-6d594b4575-flxj8   501m         43Mi
 ```
@@ -254,8 +350,15 @@ Still on `alloc_space`, find `net/http.(*conn).serve` in the table and click it 
 
 ## Clean up
 
-```console
-$ ./platform-engineering/reset.sh
+**Command**
+
+```bash
+./platform-engineering/reset.sh
+```
+
+**Result**
+
+```text
 Removing course rules from the shop namespace
 Applying the baseline Istio config from manifests/istio
 Turning off the backend experiment settings

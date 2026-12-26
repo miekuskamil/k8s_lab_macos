@@ -69,14 +69,30 @@ Istio now recommends the Gateway API for new setups, and ambient mode builds on 
 
 ### 1. Deploy a classic ingress gateway
 
-```console
-$ helm repo update istio
+**Command**
+
+```bash
+helm repo update istio
+```
+
+**Result**
+
+```text
 Hang tight while we grab the latest from your chart repositories...
 ...Successfully got an update from the "istio" chart repository
 Update Complete. ⎈Happy Helming!⎈
+```
 
-$ helm install istio-ingress istio/gateway -n istio-ingress --create-namespace \
+**Command**
+
+```bash
+helm install istio-ingress istio/gateway -n istio-ingress --create-namespace \
   --version 1.24.2 --skip-schema-validation --set service.type=ClusterIP --wait
+```
+
+**Result**
+
+```text
 NAME: istio-ingress
 LAST DEPLOYED: Sat Nov 14 23:17:16 2026
 NAMESPACE: istio-ingress
@@ -94,8 +110,17 @@ To learn more about the release, try:
 Next steps:
   * Deploy an HTTP Gateway: https://istio.io/latest/docs/tasks/traffic-management/ingress/ingress-control/
   * Deploy an HTTPS Gateway: https://istio.io/latest/docs/tasks/traffic-management/ingress/secure-ingress/
+```
 
-$ kubectl -n istio-ingress get pods -l istio=ingress -o jsonpath='{.items[0].spec.containers[0].image}{"\n"}'
+**Command**
+
+```bash
+kubectl -n istio-ingress get pods -l istio=ingress -o jsonpath='{.items[0].spec.containers[0].image}{"\n"}'
+```
+
+**Result**
+
+```text
 docker.io/istio/proxyv2:1.24.2-distroless
 ```
 
@@ -103,16 +128,41 @@ docker.io/istio/proxyv2:1.24.2-distroless
 
 ### 2. Route outside traffic with a Gateway and a VirtualService
 
-```console
-$ kubectl apply -f platform-engineering/manifests/3.14-istio-gateway.yaml -f platform-engineering/manifests/3.14-ingress-virtualservice.yaml
+**Command**
+
+```bash
+kubectl apply -f platform-engineering/manifests/3.14-istio-gateway.yaml -f platform-engineering/manifests/3.14-ingress-virtualservice.yaml
+```
+
+**Result**
+
+```text
 gateway.networking.istio.io/shop-classic created
 virtualservice.networking.istio.io/shop-classic-ingress created
+```
 
-$ kubectl -n istio-ingress port-forward svc/istio-ingress 9080:80 &
+**Command**
+
+```bash
+kubectl -n istio-ingress port-forward svc/istio-ingress 9080:80 &
+```
+
+**Result**
+
+```text
 Forwarding from 127.0.0.1:9080 -> 80
 Forwarding from [::1]:9080 -> 80
+```
 
-$ curl -s http://localhost:9080/api/version; echo
+**Command**
+
+```bash
+curl -s http://localhost:9080/api/version; echo
+```
+
+**Result**
+
+```json
 {"version":"v1","pod":"backend-v1-54c86bf9b-xqdkd"}
 ```
 
@@ -125,15 +175,40 @@ The port-forward runs in the background and prints `Handling connection for 9080
 
 ### 3. Build the canary with subsets
 
-```console
-$ kubectl -n shop delete httproute backend-route
-httproute.gateway.networking.k8s.io "backend-route" deleted
+**Command**
 
-$ kubectl apply -f platform-engineering/manifests/3.14-subsets.yaml -f platform-engineering/manifests/3.14-canary-virtualservice.yaml
+```bash
+kubectl -n shop delete httproute backend-route
+```
+
+**Result**
+
+```text
+httproute.gateway.networking.k8s.io "backend-route" deleted
+```
+
+**Command**
+
+```bash
+kubectl apply -f platform-engineering/manifests/3.14-subsets.yaml -f platform-engineering/manifests/3.14-canary-virtualservice.yaml
+```
+
+**Result**
+
+```text
 destinationrule.networking.istio.io/backend-subsets created
 virtualservice.networking.istio.io/backend-canary created
+```
 
-$ for i in $(seq 1 200); do curl -s -o /dev/null -w "%header{x-app-version}\n" http://localhost:9080/api/orders; done | sort | uniq -c
+**Command**
+
+```bash
+for i in $(seq 1 200); do curl -s -o /dev/null -w "%header{x-app-version}\n" http://localhost:9080/api/orders; done | sort | uniq -c
+```
+
+**Result**
+
+```text
  174 v1
   26 v2
 ```
@@ -142,17 +217,42 @@ $ for i in $(seq 1 200); do curl -s -o /dev/null -w "%header{x-app-version}\n" h
 
 ### 4. Send testers to v2 with a header
 
-```console
-$ kubectl apply -f platform-engineering/manifests/3.3-course-client.yaml -f platform-engineering/manifests/3.3-allow-course-client.yaml
+**Command**
+
+```bash
+kubectl apply -f platform-engineering/manifests/3.3-course-client.yaml -f platform-engineering/manifests/3.3-allow-course-client.yaml
+```
+
+**Result**
+
+```text
 serviceaccount/course-client unchanged
 deployment.apps/course-client unchanged
 authorizationpolicy.security.istio.io/backend-allow-course-client created
+```
 
-$ kubectl -n shop rollout status deploy/course-client
+**Command**
+
+```bash
+kubectl -n shop rollout status deploy/course-client
+```
+
+**Result**
+
+```text
 deployment "course-client" successfully rolled out
+```
 
-$ kubectl -n shop exec deploy/course-client -- sh -c \
+**Command**
+
+```bash
+kubectl -n shop exec deploy/course-client -- sh -c \
   'for i in $(seq 1 20); do curl -s -o /dev/null -w "%header{x-app-version}\n" -H "x-version: v2" http://backend:8000/api/version; done' | sort | uniq -c
+```
+
+**Result**
+
+```text
   20 v2
 ```
 
@@ -206,9 +306,27 @@ Both do the same job in two shapes: the HTTPRoute uses `parentRefs` where the Vi
 
 ## Clean up
 
-```console
-$ kill %1 2>/dev/null       # the port-forward from step 2
-$ ./platform-engineering/reset.sh
+**Command**
+
+```bash
+kill %1 2>/dev/null       # the port-forward from step 2
+```
+
+**Result**
+
+```text
+No output.
+```
+
+**Command**
+
+```bash
+./platform-engineering/reset.sh
+```
+
+**Result**
+
+```text
 Removing course rules from the shop namespace
 Applying the baseline Istio config from manifests/istio
 Turning off the backend experiment settings

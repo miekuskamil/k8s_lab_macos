@@ -4,7 +4,7 @@
 
 **Before the practice exam:** modules 1.2 to 1.6, or the confidence to skip them, and the [practice cluster](../practice-cluster.md#the-application-extras) with the application extras. This is the first of three practice exams, and [practice exam 2](practice-exam-2.md) and [practice exam 3](practice-exam-3.md) get harder.
 
-The real exam gives you 2 hours for 15 to 20 tasks, and this practice exam gives you 2 hours for 16 tasks worth 100 points, one topic per task, spread over modules 1.2 to 1.6 by their size. A script checks the cluster's state afterwards and gives partial credit, the way the exam does.
+The real exam allows 2 hours for 15 to 20 tasks. This practice exam uses the same 2-hour limit and gives you 16 tasks worth 100 points, with one topic per task across modules 1.2 to 1.6. A checker inspects the cluster afterward and awards partial credit, as the real exam does.
 
 ## Rules
 

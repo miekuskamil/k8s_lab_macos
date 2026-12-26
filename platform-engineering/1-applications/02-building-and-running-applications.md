@@ -4,7 +4,7 @@
 
 **Before this module:** [module 1.1](01-setup.md), which builds the practice cluster and adds the application extras, because tasks 1 and 2 build images with podman and push them to the local registry.
 
-An application reaches Kubernetes in two pieces. The first piece is an [image](../glossary.md#image), a packed file system with everything the program needs, and the second is a workload object that tells the cluster how many copies of that image to run, on which nodes, and when they may stop. This module covers both pieces: how you build and change an image, which workload object fits which job, how several containers share one pod, and where a pod keeps data that must survive a restart. It has ten tasks and takes about 1 hour 30 minutes.
+For a node to run an application, it needs the program and the files the program depends on. The cluster also needs instructions for keeping the right number of copies running. An [image](../glossary.md#image) packages the program and its files; a workload object tells Kubernetes where and how to run it. This module follows both parts, then shows how containers share a pod and how to choose storage that lasts as long as needed. It has ten tasks and takes about 1 hour 30 minutes.
 
 ## The module in one table
 
@@ -143,8 +143,15 @@ A pod names a claim rather than a volume because the two belong to different peo
 
 **Time budget:** 6 minutes. **Host:** `practice-control-plane`.
 
-```console
-$ ./lab.sh task setup 1.2.1
+**Command**
+
+```bash
+./lab.sh task setup 1.2.1
+```
+
+**Result**
+
+```text
 == setup task 1.2.1
 total 8
 -rw-r--r-- 1 root root 163 Nov 20 10:33 Dockerfile
@@ -161,9 +168,27 @@ total 8
 
 Build from inside the folder, because the trailing `.` is the build context, the folder whose files `COPY` reads. The push sends only the layers the registry lacks, and `podman save` writes the same layers into one file:
 
-```console
-root@practice-control-plane:~# cd /opt/apps/1.1
-root@practice-control-plane:~# podman build -t registry.practice:5000/greeter:v1 .
+**Command**
+
+```bash
+cd /opt/apps/1.1
+```
+
+**Result**
+
+```text
+No output.
+```
+
+**Command**
+
+```bash
+podman build -t registry.practice:5000/greeter:v1 .
+```
+
+**Result**
+
+```text
 STEP 1/5: FROM docker.io/library/busybox:1.36
 STEP 2/5: COPY greet.sh /usr/local/bin/greet.sh
 --> 630a9caa26e1
@@ -176,21 +201,71 @@ COMMIT registry.practice:5000/greeter:v1
 --> 85279e1b7dfa
 Successfully tagged registry.practice:5000/greeter:v1
 85279e1b7dfadd6fc4150f930aa5447608248fa1299441c04fa61c453e2c4e74
-root@practice-control-plane:~# podman push registry.practice:5000/greeter:v1
+```
+
+**Command**
+
+```bash
+podman push registry.practice:5000/greeter:v1
+```
+
+**Result**
+
+```text
 Getting image source signatures
 Copying blob sha256:0c7d3f7febe73e9e6e78d61e64d41d6e4905adf04dc687f36d2cbffa10f2d494
 Copying blob sha256:6d0cc19a6875e48bdb50fd93fbd8c4ba85d1024d1a35552a1f61e1e286c39afd
 Copying blob sha256:8228d4ae11676c066e7d2c5f58664c4e8709524ae1735b3420630a5884615057
 Copying config sha256:85279e1b7dfadd6fc4150f930aa5447608248fa1299441c04fa61c453e2c4e74
 Writing manifest to image destination
-root@practice-control-plane:~# podman save -o greeter-v1.tar registry.practice:5000/greeter:v1
+```
+
+**Command**
+
+```bash
+podman save -o greeter-v1.tar registry.practice:5000/greeter:v1
+```
+
+**Result**
+
+```text
 ...
 Writing manifest to image destination
-root@practice-control-plane:~# k -n build run greeter --image=registry.practice:5000/greeter:v1
+```
+
+**Command**
+
+```bash
+k -n build run greeter --image=registry.practice:5000/greeter:v1
+```
+
+**Result**
+
+```text
 pod/greeter created
-root@practice-control-plane:~# k -n build wait pod greeter --for=condition=Ready --timeout=90s
+```
+
+**Command**
+
+```bash
+k -n build wait pod greeter --for=condition=Ready --timeout=90s
+```
+
+**Result**
+
+```text
 pod/greeter condition met
-root@practice-control-plane:~# k -n build logs greeter
+```
+
+**Command**
+
+```bash
+k -n build logs greeter
+```
+
+**Result**
+
+```text
 hello from greeter
 ```
 
@@ -198,8 +273,15 @@ Three blobs went up: busybox's own layer, and one layer each for `COPY` and `RUN
 
 </details>
 
-```console
-$ ./lab.sh task check 1.2.1
+**Command**
+
+```bash
+./lab.sh task check 1.2.1
+```
+
+**Result**
+
+```text
 == check task 1.2.1
   PASS  the registry holds greeter:v1
   PASS  /opt/apps/1.1/greeter-v1.tar is an image archive
@@ -212,8 +294,15 @@ $ ./lab.sh task check 1.2.1
 
 **Time budget:** 7 minutes. **Host:** `practice-control-plane`.
 
-```console
-$ ./lab.sh task setup 1.2.2
+**Command**
+
+```bash
+./lab.sh task setup 1.2.2
+```
+
+**Result**
+
+```text
 == setup task 1.2.2
 deployment.apps/report created
 Waiting for deployment "report" rollout to finish: 0 of 1 updated replicas are available...
@@ -230,36 +319,124 @@ deployment "report" successfully rolled out
 
 Edit the Dockerfile with `vim`: change the `ENV` line and add `USER 1000` at the end, after the `COPY` that still needs root to write `/report.sh`. A new tag leaves the old one in the registry, which keeps `v1` available for a rollback:
 
-```console
-root@practice-control-plane:~# cd /opt/apps/1.2
-root@practice-control-plane:~# cat Dockerfile
+**Command**
+
+```bash
+cd /opt/apps/1.2
+```
+
+**Result**
+
+```text
+No output.
+```
+
+**Command**
+
+```bash
+cat Dockerfile
+```
+
+**Result**
+
+```text
 FROM docker.io/library/busybox:1.36
 ENV APP_COLOR=blue
 COPY report.sh /report.sh
 CMD ["sh", "/report.sh"]
 USER 1000
-root@practice-control-plane:~# podman build -t registry.practice:5000/report:v2 .
+```
+
+**Command**
+
+```bash
+podman build -t registry.practice:5000/report:v2 .
+```
+
+**Result**
+
+```text
 ...
 Successfully tagged registry.practice:5000/report:v2
-root@practice-control-plane:~# podman push registry.practice:5000/report:v2
+```
+
+**Command**
+
+```bash
+podman push registry.practice:5000/report:v2
+```
+
+**Result**
+
+```text
 Getting image source signatures
 Copying blob sha256:15ca37bf94ec4a3c45141efc4ee06a6e692a03cbbe2a834f823766506fb5cbd9
 Copying blob sha256:6d0cc19a6875e48bdb50fd93fbd8c4ba85d1024d1a35552a1f61e1e286c39afd
 Copying config sha256:ab374148b77a3b9c5b7cf9c9280ee351c70d3b0f23ec00fe53481562658513a0
 Writing manifest to image destination
-root@practice-control-plane:~# k -n build-report set image deploy/report report=registry.practice:5000/report:v2
+```
+
+**Command**
+
+```bash
+k -n build-report set image deploy/report report=registry.practice:5000/report:v2
+```
+
+**Result**
+
+```text
 deployment.apps/report image updated
-root@practice-control-plane:~# k -n build-report rollout status deploy report
+```
+
+**Command**
+
+```bash
+k -n build-report rollout status deploy report
+```
+
+**Result**
+
+```text
 Waiting for deployment "report" rollout to finish: 1 old replicas are pending termination...
 deployment "report" successfully rolled out
-root@practice-control-plane:~# k -n build-report get pods
+```
+
+**Command**
+
+```bash
+k -n build-report get pods
+```
+
+**Result**
+
+```text
 NAME                      READY   STATUS        RESTARTS   AGE
 report-5fc4c476bf-d6ggj   1/1     Terminating   0          63s
 report-868b9774d8-k5srj   1/1     Running       0          0s
-root@practice-control-plane:~# k -n build-report get pods
+```
+
+**Command**
+
+```bash
+k -n build-report get pods
+```
+
+**Result**
+
+```text
 NAME                      READY   STATUS    RESTARTS   AGE
 report-868b9774d8-k5srj   1/1     Running   0          31s
-root@practice-control-plane:~# k -n build-report logs deploy/report
+```
+
+**Command**
+
+```bash
+k -n build-report logs deploy/report
+```
+
+**Result**
+
+```text
 color=blue user=1000
 ```
 
@@ -267,8 +444,15 @@ color=blue user=1000
 
 </details>
 
-```console
-$ ./lab.sh task check 1.2.2
+**Command**
+
+```bash
+./lab.sh task check 1.2.2
+```
+
+**Result**
+
+```text
 == check task 1.2.2
   PASS  Deployment report runs registry.practice:5000/report:v2
   PASS  the registry still holds report:v1 and now report:v2
@@ -280,8 +464,15 @@ $ ./lab.sh task check 1.2.2
 
 **Time budget:** 5 minutes. **Host:** `practice-control-plane`.
 
-```console
-$ ./lab.sh task setup 1.2.3
+**Command**
+
+```bash
+./lab.sh task setup 1.2.3
+```
+
+**Result**
+
+```text
 == setup task 1.2.3
 apiVersion: v1
 kind: Pod
@@ -325,15 +516,52 @@ spec:
     emptyDir: {}
 ```
 
-```console
-root@practice-control-plane:~# k apply -f /opt/apps/1.3/web.yaml
+**Command**
+
+```bash
+k apply -f /opt/apps/1.3/web.yaml
+```
+
+**Result**
+
+```text
 pod/web created
-root@practice-control-plane:~# k -n init-web get pod web
+```
+
+**Command**
+
+```bash
+k -n init-web get pod web
+```
+
+**Result**
+
+```text
 NAME   READY   STATUS     RESTARTS   AGE
 web    0/1     Init:0/1   0          0s
-root@practice-control-plane:~# k -n init-web wait pod web --for=condition=Ready
+```
+
+**Command**
+
+```bash
+k -n init-web wait pod web --for=condition=Ready
+```
+
+**Result**
+
+```text
 pod/web condition met
-root@practice-control-plane:~# k -n init-web exec web -c nginx -- wget -qO- http://localhost/
+```
+
+**Command**
+
+```bash
+k -n init-web exec web -c nginx -- wget -qO- http://localhost/
+```
+
+**Result**
+
+```text
 ready from init
 ```
 
@@ -341,8 +569,15 @@ ready from init
 
 </details>
 
-```console
-$ ./lab.sh task check 1.2.3
+**Command**
+
+```bash
+./lab.sh task check 1.2.3
+```
+
+**Result**
+
+```text
 == check task 1.2.3
   PASS  pod web has an init container prepare
   PASS  pod web is Ready
@@ -354,8 +589,15 @@ $ ./lab.sh task check 1.2.3
 
 **Time budget:** 6 minutes. **Host:** `practice-control-plane`.
 
-```console
-$ ./lab.sh task setup 1.2.4
+**Command**
+
+```bash
+./lab.sh task setup 1.2.4
+```
+
+**Result**
+
+```text
 == setup task 1.2.4
 NAME   READY   UP-TO-DATE   AVAILABLE   AGE
 app    1/1     1            1           1s
@@ -382,20 +624,67 @@ spec:
           mountPath: /var/log/app
 ```
 
-```console
-root@practice-control-plane:~# k -n sidecar patch deploy app --patch-file /opt/apps/1.4/patch.yaml
+**Command**
+
+```bash
+k -n sidecar patch deploy app --patch-file /opt/apps/1.4/patch.yaml
+```
+
+**Result**
+
+```text
 deployment.apps/app patched
-root@practice-control-plane:~# k -n sidecar rollout status deploy app
+```
+
+**Command**
+
+```bash
+k -n sidecar rollout status deploy app
+```
+
+**Result**
+
+```text
 Waiting for deployment "app" rollout to finish: 1 old replicas are pending termination...
 deployment "app" successfully rolled out
-root@practice-control-plane:~# k -n sidecar get pod -l app=app
+```
+
+**Command**
+
+```bash
+k -n sidecar get pod -l app=app
+```
+
+**Result**
+
+```text
 NAME                   READY   STATUS        RESTARTS   AGE
 app-55c75977f8-hdprh   1/1     Terminating   0          63s
 app-59f7fcff86-gsnzd   2/2     Running       0          0s
-root@practice-control-plane:~# k -n sidecar get pod -l app=app
+```
+
+**Command**
+
+```bash
+k -n sidecar get pod -l app=app
+```
+
+**Result**
+
+```text
 NAME                   READY   STATUS    RESTARTS   AGE
 app-59f7fcff86-gsnzd   2/2     Running   0          33s
-root@practice-control-plane:~# k -n sidecar logs deploy/app -c shipper --tail=3
+```
+
+**Command**
+
+```bash
+k -n sidecar logs deploy/app -c shipper --tail=3
+```
+
+**Result**
+
+```text
 10:38:20 order 9 accepted
 10:38:23 order 10 accepted
 10:38:26 order 11 accepted
@@ -405,8 +694,15 @@ The new pod shows `2/2`, which counts the sidecar with the app. `tail -F`, with 
 
 </details>
 
-```console
-$ ./lab.sh task check 1.2.4
+**Command**
+
+```bash
+./lab.sh task check 1.2.4
+```
+
+**Result**
+
+```text
 == check task 1.2.4
   PASS  the pod template has a native sidecar named shipper
   PASS  the Deployment is rolled out
@@ -426,9 +722,28 @@ $ ./lab.sh task check 1.2.4
 
 `kubectl create job` writes the skeleton with `$do`, and you add the four numbers and the label in `vim`:
 
-```console
-root@practice-control-plane:~# mkdir -p /opt/apps/1.5
-root@practice-control-plane:~# k -n batch create job checksum --image=busybox:1.36 $do -- sh -c 'echo "checksum done on $(hostname)"; sleep 3' > /opt/apps/1.5/job.yaml
+**Command**
+
+```bash
+mkdir -p /opt/apps/1.5
+```
+
+**Result**
+
+```text
+No output.
+```
+
+**Command**
+
+```bash
+k -n batch create job checksum --image=busybox:1.36 $do -- sh -c 'echo "checksum done on $(hostname)"; sleep 3' > /opt/apps/1.5/job.yaml
+```
+
+**Result**
+
+```text
+No output.
 ```
 
 ```yaml
@@ -449,17 +764,54 @@ spec:
       restartPolicy: Never
 ```
 
-```console
-root@practice-control-plane:~# k apply -f /opt/apps/1.5/job.yaml
+**Command**
+
+```bash
+k apply -f /opt/apps/1.5/job.yaml
+```
+
+**Result**
+
+```text
 job.batch/checksum created
-root@practice-control-plane:~# k -n batch get pods -l job-type=checksum
+```
+
+**Command**
+
+```bash
+k -n batch get pods -l job-type=checksum
+```
+
+**Result**
+
+```text
 NAME             READY   STATUS              RESTARTS   AGE
 checksum-28cw9   0/1     Pending             0          0s
 checksum-8cwc7   0/1     ContainerCreating   0          0s
 checksum-bt2f2   0/1     ContainerCreating   0          0s
-root@practice-control-plane:~# k -n batch wait job checksum --for=condition=Complete --timeout=120s
+```
+
+**Command**
+
+```bash
+k -n batch wait job checksum --for=condition=Complete --timeout=120s
+```
+
+**Result**
+
+```text
 job.batch/checksum condition met
-root@practice-control-plane:~# k -n batch get job checksum
+```
+
+**Command**
+
+```bash
+k -n batch get job checksum
+```
+
+**Result**
+
+```text
 NAME       STATUS     COMPLETIONS   DURATION   AGE
 checksum   Complete   6/6           12s        12s
 ```
@@ -468,8 +820,15 @@ Three pods started at once, as `parallelism` asked, and the six completions took
 
 </details>
 
-```console
-$ ./lab.sh task check 1.2.5
+**Command**
+
+```bash
+./lab.sh task check 1.2.5
+```
+
+**Result**
+
+```text
 == check task 1.2.5
   PASS  Job checksum: 6 completions, 3 at a time, backoffLimit 3, deadline 120s
   PASS  its pods carry the label job-type=checksum
@@ -489,9 +848,28 @@ $ ./lab.sh task check 1.2.5
 
 Generate the CronJob, then add the four fields at the top of its `spec`, next to `schedule`:
 
-```console
-root@practice-control-plane:~# mkdir -p /opt/apps/1.6
-root@practice-control-plane:~# k -n batch-cron create cronjob cleanup --image=busybox:1.36 --schedule='*/30 * * * *' $do -- sh -c 'echo removed temporary files' > /opt/apps/1.6/cj.yaml
+**Command**
+
+```bash
+mkdir -p /opt/apps/1.6
+```
+
+**Result**
+
+```text
+No output.
+```
+
+**Command**
+
+```bash
+k -n batch-cron create cronjob cleanup --image=busybox:1.36 --schedule='*/30 * * * *' $do -- sh -c 'echo removed temporary files' > /opt/apps/1.6/cj.yaml
+```
+
+**Result**
+
+```text
+No output.
 ```
 
 ```yaml
@@ -503,14 +881,51 @@ spec:
   schedule: '*/30 * * * *'
 ```
 
-```console
-root@practice-control-plane:~# k apply -f /opt/apps/1.6/cj.yaml
+**Command**
+
+```bash
+k apply -f /opt/apps/1.6/cj.yaml
+```
+
+**Result**
+
+```text
 cronjob.batch/cleanup created
-root@practice-control-plane:~# k -n batch-cron create job cleanup-now --from=cronjob/cleanup
+```
+
+**Command**
+
+```bash
+k -n batch-cron create job cleanup-now --from=cronjob/cleanup
+```
+
+**Result**
+
+```text
 job.batch/cleanup-now created
-root@practice-control-plane:~# k -n batch-cron wait job cleanup-now --for=condition=Complete
+```
+
+**Command**
+
+```bash
+k -n batch-cron wait job cleanup-now --for=condition=Complete
+```
+
+**Result**
+
+```text
 job.batch/cleanup-now condition met
-root@practice-control-plane:~# k -n batch-cron logs job/cleanup-now
+```
+
+**Command**
+
+```bash
+k -n batch-cron logs job/cleanup-now
+```
+
+**Result**
+
+```text
 removed temporary files
 ```
 
@@ -518,8 +933,15 @@ removed temporary files
 
 </details>
 
-```console
-$ ./lab.sh task check 1.2.6
+**Command**
+
+```bash
+./lab.sh task check 1.2.6
+```
+
+**Result**
+
+```text
 == check task 1.2.6
   PASS  CronJob cleanup runs every 30 minutes and forbids overlaps
   PASS  it keeps 2 successful and 4 failed Jobs, and starts at most 60s late
@@ -568,16 +990,53 @@ spec:
             memory: 16Mi
 ```
 
-```console
-root@practice-control-plane:~# k describe node practice-control-plane | grep Taints
+**Command**
+
+```bash
+k describe node practice-control-plane | grep Taints
+```
+
+**Result**
+
+```text
 Taints:             node-role.kubernetes.io/control-plane:NoSchedule
-root@practice-control-plane:~# k apply -f /opt/apps/1.7/ds.yaml
+```
+
+**Command**
+
+```bash
+k apply -f /opt/apps/1.7/ds.yaml
+```
+
+**Result**
+
+```text
 daemonset.apps/node-agent created
-root@practice-control-plane:~# k -n agents rollout status ds node-agent
+```
+
+**Command**
+
+```bash
+k -n agents rollout status ds node-agent
+```
+
+**Result**
+
+```text
 Waiting for daemon set "node-agent" rollout to finish: 0 of 2 updated pods are available...
 Waiting for daemon set "node-agent" rollout to finish: 1 of 2 updated pods are available...
 daemon set "node-agent" successfully rolled out
-root@practice-control-plane:~# k -n agents get pod -o wide
+```
+
+**Command**
+
+```bash
+k -n agents get pod -o wide
+```
+
+**Result**
+
+```text
 NAME               READY   STATUS    RESTARTS   AGE   IP               NODE     NOMINATED NODE   READINESS GATES
 node-agent-pqcr8   1/1     Running   0          0s    10.244.143.5     practice-control-plane   <none>           <none>
 node-agent-z52lp   1/1     Running   0          0s    10.244.135.103   practice-worker   <none>           <none>
@@ -587,8 +1046,15 @@ Without the toleration, the DaemonSet would report 1 of 1 pods and skip `practic
 
 </details>
 
-```console
-$ ./lab.sh task check 1.2.7
+**Command**
+
+```bash
+./lab.sh task check 1.2.7
+```
+
+**Result**
+
+```text
 == check task 1.2.7
   PASS  DaemonSet node-agent has a ready pod on both nodes
   PASS  one of its pods runs on practice-control-plane
@@ -654,23 +1120,57 @@ spec:
       claimName: data-claim
 ```
 
-```console
-root@practice-control-plane:~# k apply -f /opt/apps/1.8/storage.yaml
+**Command**
+
+```bash
+k apply -f /opt/apps/1.8/storage.yaml
+```
+
+**Result**
+
+```text
 persistentvolume/ckad-pv-data created
 persistentvolumeclaim/data-claim created
 pod/writer created
-root@practice-control-plane:~# k -n storage get pvc data-claim
+```
+
+**Command**
+
+```bash
+k -n storage get pvc data-claim
+```
+
+**Result**
+
+```text
 NAME         STATUS   VOLUME         CAPACITY   ACCESS MODES   STORAGECLASS   VOLUMEATTRIBUTESCLASS   AGE
 data-claim   Bound    ckad-pv-data   1Gi        RWO            manual         <unset>                 0s
-root@practice-control-plane:~# k -n storage get pod writer -o wide
+```
+
+**Command**
+
+```bash
+k -n storage get pod writer -o wide
+```
+
+**Result**
+
+```text
 NAME     READY   STATUS    RESTARTS   AGE   IP               NODE     NOMINATED NODE   READINESS GATES
 writer   1/1     Running   0          0s    10.244.135.104   practice-worker   <none>           <none>
 ```
 
 The claim reports 1Gi, the size of the volume it got, not the 500Mi it asked for. The pod runs on `practice-worker`, so the file sits on that node:
 
-```console
-root@practice-worker:~# cat /var/lib/ckad-data/visits.log
+**Command**
+
+```bash
+cat /var/lib/ckad-data/visits.log
+```
+
+**Result**
+
+```text
 visit 10:40:29
 visit 10:40:34
 ```
@@ -679,8 +1179,15 @@ visit 10:40:34
 
 </details>
 
-```console
-$ ./lab.sh task check 1.2.8
+**Command**
+
+```bash
+./lab.sh task check 1.2.8
+```
+
+**Result**
+
+```text
 == check task 1.2.8
   PASS  PersistentVolume ckad-pv-data: 1Gi, ReadWriteOnce, class manual, hostPath /var/lib/ckad-data
   PASS  PVC data-claim in storage is Bound to ckad-pv-data
@@ -693,8 +1200,15 @@ $ ./lab.sh task check 1.2.8
 
 **Time budget:** 6 minutes. **Host:** `practice-control-plane`.
 
-```console
-$ ./lab.sh task setup 1.2.9
+**Command**
+
+```bash
+./lab.sh task setup 1.2.9
+```
+
+**Result**
+
+```text
 == setup task 1.2.9
 pod/api condition met
 NAME   READY   STATUS    RESTARTS   AGE   LABELS
@@ -708,10 +1222,40 @@ api    1/1     Running   0          1s    app=api,tier=backend
 
 Save the pod's spec as a reference, generate a Deployment skeleton, and copy the container block from the first file into the second's template:
 
-```console
-root@practice-control-plane:~# mkdir -p /opt/apps/1.9
-root@practice-control-plane:~# k -n legacy get pod api -o yaml > /opt/apps/1.9/pod.yaml
-root@practice-control-plane:~# k -n legacy create deploy api --image=nginx:1.27-alpine --replicas=3 $do > /opt/apps/1.9/deploy.yaml
+**Command**
+
+```bash
+mkdir -p /opt/apps/1.9
+```
+
+**Result**
+
+```text
+No output.
+```
+
+**Command**
+
+```bash
+k -n legacy get pod api -o yaml > /opt/apps/1.9/pod.yaml
+```
+
+**Result**
+
+```text
+No output.
+```
+
+**Command**
+
+```bash
+k -n legacy create deploy api --image=nginx:1.27-alpine --replicas=3 $do > /opt/apps/1.9/deploy.yaml
+```
+
+**Result**
+
+```text
+No output.
 ```
 
 ```yaml
@@ -742,14 +1286,51 @@ spec:
             memory: 32Mi
 ```
 
-```console
-root@practice-control-plane:~# k apply -f /opt/apps/1.9/deploy.yaml
+**Command**
+
+```bash
+k apply -f /opt/apps/1.9/deploy.yaml
+```
+
+**Result**
+
+```text
 deployment.apps/api created
-root@practice-control-plane:~# k -n legacy delete pod api
+```
+
+**Command**
+
+```bash
+k -n legacy delete pod api
+```
+
+**Result**
+
+```text
 pod "api" deleted from legacy namespace
-root@practice-control-plane:~# k -n legacy rollout status deploy api
+```
+
+**Command**
+
+```bash
+k -n legacy rollout status deploy api
+```
+
+**Result**
+
+```text
 deployment "api" successfully rolled out
-root@practice-control-plane:~# k -n legacy get pod --show-labels
+```
+
+**Command**
+
+```bash
+k -n legacy get pod --show-labels
+```
+
+**Result**
+
+```text
 NAME                   READY   STATUS    RESTARTS   AGE   LABELS
 api-6c56c7b89c-9gvj8   1/1     Running   0          2s    app=api,pod-template-hash=6c56c7b89c,tier=backend
 api-6c56c7b89c-c96b4   1/1     Running   0          2s    app=api,pod-template-hash=6c56c7b89c,tier=backend
@@ -760,8 +1341,15 @@ Delete the bare pod only after the Deployment exists, but know that the Deployme
 
 </details>
 
-```console
-$ ./lab.sh task check 1.2.9
+**Command**
+
+```bash
+./lab.sh task check 1.2.9
+```
+
+**Result**
+
+```text
 == check task 1.2.9
   PASS  Deployment api has 3 ready replicas
   PASS  its pods keep the labels, image, env and requests of the old pod
@@ -817,15 +1405,52 @@ spec:
     emptyDir: {}
 ```
 
-```console
-root@practice-control-plane:~# k apply -f /opt/apps/1.10/pipeline.yaml
+**Command**
+
+```bash
+k apply -f /opt/apps/1.10/pipeline.yaml
+```
+
+**Result**
+
+```text
 pod/pipeline created
-root@practice-control-plane:~# k -n etl wait pod pipeline --for=condition=Ready
+```
+
+**Command**
+
+```bash
+k -n etl wait pod pipeline --for=condition=Ready
+```
+
+**Result**
+
+```text
 pod/pipeline condition met
-root@practice-control-plane:~# k -n etl get pod pipeline
+```
+
+**Command**
+
+```bash
+k -n etl get pod pipeline
+```
+
+**Result**
+
+```text
 NAME       READY   STATUS    RESTARTS   AGE
 pipeline   2/2     Running   0          1s
-root@practice-control-plane:~# k -n etl exec pipeline -c transform -- wget -qO- http://localhost:8080/output.txt
+```
+
+**Command**
+
+```bash
+k -n etl exec pipeline -c transform -- wget -qO- http://localhost:8080/output.txt
+```
+
+**Result**
+
+```text
 ALPHA
 BETA
 GAMMA
@@ -835,8 +1460,15 @@ GAMMA
 
 </details>
 
-```console
-$ ./lab.sh task check 1.2.10
+**Command**
+
+```bash
+./lab.sh task check 1.2.10
+```
+
+**Result**
+
+```text
 == check task 1.2.10
   PASS  pod pipeline: init container fetch runs once, exporter is a native sidecar
   PASS  the main container is transform, and one emptyDir volume work is shared by all three

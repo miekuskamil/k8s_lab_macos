@@ -4,11 +4,11 @@
 
 **Before this module:** [module 4.4](04-hardening-workloads.md), whose admission configuration file task 5 extends.
 
-Most of the code in a container image came from someone else: a base image, system packages and language libraries. A vulnerable or poisoned piece anywhere in that chain ends up running in your cluster with your permissions, so this module checks the chain at each step, from the Dockerfile to the API server's front door. It has ten tasks and takes about 1 hour 40 minutes.
+Most code in a container image comes from other projects: the base image, system packages and language libraries. If one part is vulnerable or poisoned, it runs in your cluster with your permissions. This module checks the path from the Dockerfile to the API server. It has ten tasks and takes about 1 hour 40 minutes.
 
 ## The module in one table
 
-Each task checks the chain at one point, from the image's contents to what the cluster agrees to run:
+Each task checks one part of the path, from the files inside the image to the cluster's decision to run it:
 
 | Question | Tool | Task |
 |---|---|---|
@@ -21,13 +21,13 @@ Each task checks the chain at one point, from the image's contents to what the c
 
 ## Concept: the supply chain, from source to running pod
 
-Your own code is often the smallest part of a container image, because the base image, system packages, language libraries and build tools all came from someone else. A **software supply chain** is everything that touches the code on its way from a developer's editor to a running pod, and a vulnerable or poisoned piece anywhere in that chain runs in your cluster with your permissions.
+Your application code is often only a small part of an image. The base image, system packages, language libraries and build tools usually come from elsewhere. The **software supply chain** is every component and process between writing code and running it in a pod. A vulnerable or poisoned component in that chain can run in your cluster with your permissions.
 
-Attackers know this, and breaking into one popular library or one build system reaches thousands of victims at once, which is far cheaper than attacking each victim separately. Defenders answer with a check at each step of the chain.
+An attacker who compromises a popular library or build system can reach thousands of users at once. That can be easier than attacking each user separately. Defenders reduce the risk by checking each step of the supply chain.
 
 ![Supply chain checks: kubesec on the Dockerfile and manifests, trivy and bom at build, cosign at the registry, ImagePolicyWebhook at admission, Falco on the node](../../docs/diagrams/chapters/cks-supply-chain.svg)
 
-An image travels through five places before it runs, and each place has its own check:
+An image passes through five stages before it runs. Each stage has a different check:
 
 1. The Dockerfile and the Kubernetes manifest. A small base image and a non-root user shrink what an attacker finds. **kubesec** reads the manifest and scores its security settings.
 2. The build. **trivy** lists known vulnerabilities in the image, and an **SBOM** lists everything inside it.
@@ -35,48 +35,48 @@ An image travels through five places before it runs, and each place has its own 
 4. The API server. An admission check refuses images from registries you don't trust.
 5. The node. Falco watches what the container does, which is [module 4.6](06-runtime-security-and-auditing.md#task-2-catch-a-shell-with-falco).
 
-No single check is enough, because each one has a blind spot. trivy knows only vulnerabilities somebody already found, a signature proves where an image came from but not that it is safe, and the admission check is the only one the cluster enforces by itself. Food safety works the same way: the farm, the factory, the truck and the shop each check something different, and a scandal usually means one of them skipped its check.
+No single check is enough. trivy can find only vulnerabilities that are already known. A signature proves who built an image, not that it is safe. Admission is the only check the cluster enforces itself. Food safety works in a similar way: farms, factories, trucks and shops each check different risks. Problems can follow when one stage skips its check.
 
 ## Concept: image layers and small images
 
-A container image is a stack of **layers**. Each Dockerfile instruction that changes files, such as `RUN apt-get install` or `COPY`, adds one layer, which is a tar archive of the files it added or changed. At run time, the container runtime stacks the layers into one file system with a thin writable layer on top, and two images that share a base share its layers, which saves disk and download time.
+An image is built from **layers**. Each Dockerfile instruction that changes files, such as `RUN apt-get install` or `COPY`, adds a layer containing those changes. At run time, the container runtime combines the layers into one filesystem and adds a small writable layer. Images with the same base can share its layers, saving disk space and download time.
 
-Layers explain two facts that matter for security:
+Layers have two security effects:
 
 1. Everything in every layer ships with the image. A file that a later layer deletes still sits in the earlier layer, and anybody who pulls the image extracts it. A password copied in and deleted two lines later is still in the image.
 2. Every package in any layer counts. Scanners read the package lists of the whole stack, and so do attackers.
 
-Every package is code an attacker might use: `curl` and `wget` download tools, a shell runs commands, and a package manager installs more. Each package also brings its own CVEs, so a smaller image means fewer findings and fewer emergency rebuilds. The test run built the same three-line Python app twice to show the difference:
+Every package adds code an attacker might use. `curl` and `wget` download files, a shell runs commands, and a package manager can add more software. Packages may also contain CVEs. A smaller image can mean fewer findings and fewer urgent rebuilds. The test run built the same three-line Python app twice:
 
 | Base | Extra packages | Runs as | Size |
 |---|---|---|---|
 | `ubuntu:latest` | python3, curl, wget, netcat, vim | root | 425 MB |
 | `python:3.13-alpine` | none | `nobody` (65534) | 74.4 MB |
 
-Three habits get you most of the way to a small image:
+These three habits help keep images small:
 
 1. Pin the base image to a tag or digest, because `latest` changes under you.
 2. Pick a minimal variant: `-alpine`, `-slim`, or a **distroless** image. A distroless image holds the app's runtime and its libraries, and no shell, no package manager and no tools.
 3. End with a `USER` that isn't root.
 
-A **multi-stage build** helps with the second habit. The first stage has compilers and build tools, and the last stage copies only the finished program into a minimal base, so the build tools never ship.
+A **multi-stage build** helps with this. One stage contains compilers and build tools. The final stage copies only the finished program into a minimal base image, so the build tools are not shipped.
 
-**What this stops.** A small image stops an attacker who gets in from finding download tools, a shell or a package manager, and it removes most of the CVE findings that come with packages the app never uses.
+**What this stops.** A small image gives an attacker fewer tools to use, such as download utilities, shells and package managers. It also removes many vulnerability findings from packages the application does not need.
 
-**Exam traps.** Alpine still ships `wget` and `apk` through BusyBox, which the test run confirmed, so only a distroless image removes those. The exam also tends to want several fixes in one Dockerfile: the pinned base, the removed packages and the `USER` line.
+**Exam traps.** Alpine includes `wget` and `apk` through BusyBox, as the test run confirmed. A distroless image removes those tools. Exam tasks may ask for several Dockerfile changes together: pin the base image, remove packages and set a non-root `USER`.
 
 ## Concept: vulnerability scanning
 
-Every week, researchers find security bugs in widely used packages, and each one gets a public record called a **CVE** (Common Vulnerabilities and Exposures entry), with an ID such as `CVE-2024-6387` and a severity. The severity usually comes from a CVSS score, a number from 0 to 10, grouped into `LOW`, `MEDIUM`, `HIGH` and `CRITICAL`.
+Researchers regularly find security bugs in popular packages. Each gets a public record called a **CVE** (Common Vulnerabilities and Exposures), with an ID such as `CVE-2024-6387` and a severity. Severity usually comes from a CVSS score from 0 to 10, grouped as `LOW`, `MEDIUM`, `HIGH` or `CRITICAL`.
 
-**trivy** is a scanner from Aqua Security that matches an image's packages against those records, in four steps:
+**trivy**, a scanner from Aqua Security, compares the packages in an image with these CVE records:
 
 1. It downloads its vulnerability database the first time it runs, which took about 30 seconds in the test run. The database merges advisories from Linux distributions, from language ecosystems and from the national CVE database.
 2. It unpacks the image and reads the package lists inside: the operating system packages and the language libraries.
 3. It compares each package version with the database.
 4. It prints each finding with its severity, the installed version, and the fixed version when one exists.
 
-The last column matters most. A **fixable** finding has a newer package version that closes the bug, so a rebuild removes it, while an **unfixable** finding has no fix yet, which leaves you to accept it, change the base image or drop the package. `--ignore-unfixed` hides the second kind, which suits a CI gate that must not fail on something nobody repairs. The test run scanned the images this track uses:
+The fixed-version column helps decide what to do. A **fixable** finding has a newer package version that removes the bug, so rebuilding can remove it. An **unfixable** finding has no fix yet. You may need to accept it, change the base image or remove the package. `--ignore-unfixed` hides findings with no fix, which can help a CI gate avoid failing on a problem nobody can yet repair. The test run scanned these images:
 
 | Image | CRITICAL findings in the test run |
 |---|---|
@@ -86,66 +86,66 @@ The last column matters most. A **fixable** finding has a newer package version 
 | `busybox:1.36` | 0 |
 | `registry.k8s.io/pause:3.10` | 0 |
 
-**What this stops.** Scanning stops images with known, published bugs from reaching production unnoticed, and attackers read the same CVE lists.
+**What this stops.** Scanning helps catch images with known, published vulnerabilities before they reach production. Attackers can read the same CVE lists.
 
-**Exam traps.** The numbers grow over time without any change to the image, because researchers keep finding bugs in old code. An exam task usually says "delete the pods whose image has CRITICAL vulnerabilities", so scan each distinct image once rather than each pod, and use `--severity CRITICAL` to keep the output short. `trivy image` prints nothing for a target without findings, so an empty `Total` line means clean.
+**Exam traps.** Finding counts can grow even when an image does not change, because new vulnerabilities are found in old code. A task may ask you to delete pods whose image has CRITICAL findings. Scan each distinct image, not each pod, and use `--severity CRITICAL` to shorten the output. `trivy image` prints no results when an image has no findings, so an empty `Total` line means it is clean.
 
 ## Concept: tags move, digests don't
 
-A tag such as `nginx:1.27-alpine` is a name that the image's owner moves to a new build whenever they like, so two nodes that pull the same tag a week apart may run different code. A **digest** is the SHA-256 checksum of the image's manifest, written `nginx@sha256:6564...`, and changing one byte of the image changes it. An image named by digest therefore always means exactly one build, and a registry that got broken into has no way to swap it silently.
+A tag such as `nginx:1.27-alpine` is a name that its owner can point to a new build. Two nodes that pull it a week apart may therefore get different code. A **digest** is the SHA-256 checksum of an image manifest, written like `nginx@sha256:6564...`. Changing any byte changes the digest. An image pinned by digest always refers to one exact build, so a compromised registry cannot silently replace it under the same digest.
 
-The digest of the image a pod runs sits in the pod's status, in `containerStatuses[].imageID`, and `crictl inspecti <image>` on the node shows it as `repoDigests`. Task 8 pins a Deployment to one.
+The image digest is in the pod status at `containerStatuses[].imageID`. On the node, `crictl inspecti <image>` shows it as `repoDigests`. Task 8 pins a Deployment to a digest.
 
-**What this stops.** A digest stops a moved tag, or a tampered registry, from changing what runs in the cluster. It also makes the scan meaningful, because a digest proves that what runs is what trivy saw, which a tag never proves.
+**What this stops.** A digest prevents a moved tag or tampered registry from silently changing the image that runs. It also ties the running image to the one trivy scanned. A tag alone cannot prove that.
 
 **Exam traps.** With both a tag and a digest in the image name, the runtime ignores the tag, so in task 8 both `nginx@sha256:...` and `nginx:1.27-alpine@sha256:...` worked.
 
 ## Concept: SBOMs, the list of ingredients
 
-A scan answers "what is wrong today", but not "where do we use library X", which is the first question on the day a big new CVE lands. Rescanning every image in every registry to answer it takes hours.
+A scan can tell you what is vulnerable today, but not quickly where a library is used when a new CVE appears. Searching every image in every registry can take hours.
 
-An **SBOM** (software bill of materials) answers that question in seconds, because it is a machine-readable list of every package in an image, with versions and licenses. It works like the list of ingredients on food packaging, so when a new CVE arrives, a team with SBOMs searches files instead of rescanning images. Two formats dominate:
+An **SBOM** (software bill of materials) is a machine-readable list of an image's packages, versions and licenses. It works like an ingredient list on food packaging. When a new CVE appears, a team can search SBOM files instead of scanning every image again. Two formats are common:
 
 1. **SPDX**, from the Linux Foundation, also an ISO standard.
 2. **CycloneDX**, from OWASP, built for security use.
 
-The exam allows the docs of **bom**, a Kubernetes SIG tool that writes SPDX. trivy writes both formats, and it also scans an SBOM file directly with `trivy sbom`.
+The exam allows documentation for **bom**, a Kubernetes SIG tool that writes SPDX. trivy can write both formats and scan an SBOM file with `trivy sbom`.
 
-**What this stops.** An SBOM stops the slow, blind search on the day of a new CVE, and it documents what you shipped, which customers and regulators increasingly ask for.
+**What this stops.** An SBOM makes it faster to find affected packages when a new CVE appears. It also records what you shipped, which customers and regulators increasingly request.
 
-**Exam traps.** Tools count differently. In task 3, bom listed 266 packages and trivy 172 components for the same image, because bom also lists every Go module inside the Kubernetes binaries. In task 10, scanning three SBOM files took under a second each and needed no registry, and `app-2.cdx.json` showed `Total: 44 (CRITICAL: 44)`.
+**Exam traps.** Tools may count different things. In task 3, bom listed 266 packages and trivy listed 172 components for the same image. bom also lists every Go module inside the Kubernetes binaries. In task 10, scanning three SBOM files took under a second each and needed no registry. `app-2.cdx.json` showed `Total: 44 (CRITICAL: 44)`.
 
 ## Concept: static analysis of manifests
 
-**Static analysis** reads a file without running it, and kubesec applies it to Kubernetes manifests. It gives points for good settings, such as `readOnlyRootFilesystem` or resource limits, and marks dangerous ones such as `privileged` or `hostPID` as critical. KubeLinter works the same way with a different rule set, and tools such as hadolint do the same for Dockerfiles.
+**Static analysis** checks a file without running it. kubesec applies these checks to Kubernetes manifests. It scores safe settings, such as `readOnlyRootFilesystem` and resource limits, and marks dangerous settings, such as `privileged` or `hostPID`, as critical. KubeLinter uses a different rule set for manifests, while tools such as hadolint check Dockerfiles.
 
-Static analysis runs earliest in the chain, in the editor or the pull request, where a fix costs a minute. The same mistake found by admission costs a failed deployment, and found by Falco it costs an incident.
+Static analysis can run in an editor or pull request, where a mistake is cheap to fix. If admission finds it, the deployment may fail. If Falco finds it, the mistake may already have caused an incident.
 
-**What this stops.** Static analysis stops dangerous settings from leaving the developer's machine, before any cluster sees them.
+**What this stops.** Static analysis can catch unsafe settings before they leave the developer's machine and reach a cluster.
 
 **Exam traps.** A pod with any critical finding fails, whatever its points. In task 4, the setup's manifest scored `-39` with `Privileged` and `HostPID`, and the fixed one scored 10.
 
 ## Concept: admission, the cluster's front door
 
-Every check so far runs outside the cluster, in CI, on a laptop or in a registry, and the cluster trusts none of them by default. A developer who skips CI, or an attacker with `create pods` rights, deploys whatever image they like. Admission control, the step of [module 4.2's request chain](02-hardening-access-to-the-api.md#concept-one-request-six-steps) that reads the object, is the only check the cluster enforces on itself.
+The checks so far run outside the cluster, such as in CI, on a laptop or in a registry. The cluster does not automatically trust them. A developer can skip CI, and someone with `create pods` permission can choose an image. **Admission control**, the object-checking step in [module 4.2's request chain](02-hardening-access-to-the-api.md#concept-one-request-six-steps), is the cluster's own enforcement point.
 
 ### Allowing only approved registries
 
-Two ways to restrict images come up in the exam:
+There are two common ways to restrict images:
 
 1. **ImagePolicyWebhook**, a built-in admission plugin. For every new pod, the API server POSTs an `ImageReview` with the image names to an outside service, and that service answers allowed or denied.
 2. A policy engine such as Kyverno, or a ValidatingAdmissionPolicy, which the course's [module 2.7](../2-observability/07-kyverno-policy-as-code.md) covers. These read the whole pod and express rules such as "images only from `registry.example.com`" as cluster objects.
 
 ![The API server sends an ImageReview to the policy back end and gets a verdict. When the back end doesn't answer, defaultAllow decides between failing closed and failing open](../../docs/diagrams/chapters/cks-image-policy.svg)
 
-The ImagePolicyWebhook flow has four steps:
+ImagePolicyWebhook checks an image in four steps:
 
 1. A client creates a pod.
 2. At admission, the API server sends an `ImageReview` with the pod's images to the back end.
 3. The back end answers with a verdict: allowed, or denied with a reason. The API server caches the answer for `allowTTL` or `denyTTL` seconds.
 4. If the back end doesn't answer, `defaultAllow` decides.
 
-ImagePolicyWebhook needs three files, and the exam usually hands you the last two half-filled:
+ImagePolicyWebhook needs three pieces of configuration. Exam tasks usually provide the last two partly completed:
 
 1. The API server flags `--enable-admission-plugins=...,ImagePolicyWebhook` and `--admission-control-config-file=<file>`.
 2. The admission configuration, an `AdmissionConfiguration` that points to a kubeconfig and sets the TTLs, the retry backoff and `defaultAllow`.
@@ -153,11 +153,11 @@ ImagePolicyWebhook needs three files, and the exam usually hands you the last tw
 
 ### Fail closed or fail open
 
-Every admission webhook faces the same question: what happens when the back end doesn't answer? **Fail closed** means refusing everything until the check works again, and **fail open** means letting everything through. `defaultAllow: false` fails closed, and `defaultAllow: true` fails open.
+Every admission webhook must decide what to do when its back end does not answer. **Fail closed** means refusing requests until the check works again. **Fail open** means allowing requests. `defaultAllow: false` fails closed; `defaultAllow: true` fails open.
 
-Failing closed is the safe choice for a security rule, which is why the webhook needs high availability in production. The test run stopped the back end with `defaultAllow: false`, and every new pod failed with `Post "https://localhost:8443/review?timeout=30s": dial tcp [::1]:8443: connect: connection refused`. Failing open keeps deployments flowing during an outage, but it quietly switches the rule off.
+Failing closed is safer for a security rule, so production webhooks need high availability. In the test, the back end was stopped while `defaultAllow: false` was set. Every new pod failed with `Post "https://localhost:8443/review?timeout=30s": dial tcp [::1]:8443: connect: connection refused`. Fail open keeps deployments running during an outage, but the security rule is not applied.
 
-When the webhook goes wrong, the symptoms depend on which file is wrong, and each row below has a different first move:
+The first symptom depends on which part is broken:
 
 | Fault | What you see |
 |---|---|
@@ -165,52 +165,59 @@ When the webhook goes wrong, the symptoms depend on which file is wrong, and eac
 | the webhook kubeconfig's `certificate-authority` doesn't sign the back end's certificate | the API server runs, and every new pod fails with an `x509` error, because the call fails and `defaultAllow: false` refuses |
 | the back end is down, with `defaultAllow: true` | everything works, including images the policy forbids. Nobody notices |
 
-The practice cluster runs a small back end on `practice-control-plane` at `https://localhost:8443/review`, from `platform-engineering/practice/cluster/image-policy/`. It allows images from the prefixes in `/etc/image-policy/allowed-registries`, refuses `latest` and untagged images, and logs each verdict to `journalctl -u image-policy`.
+The practice cluster runs a small back end on `practice-control-plane` at `https://localhost:8443/review`. Its files are in `platform-engineering/practice/cluster/image-policy/`. It allows image prefixes listed in `/etc/image-policy/allowed-registries`, refuses `latest` and untagged images, and logs each decision to `journalctl -u image-policy`.
 
-**What this stops.** An admission rule stops images from unknown registries, and `latest` tags, from running in the cluster, whoever deploys them and whatever CI they skipped.
+**What this stops.** Admission can prevent images from unknown registries, `latest` tags and untagged references from running, even if a deployment skips CI.
 
-**Exam traps.** The last row of the fault table is the dangerous one, and task 7 sets it up, because a webhook that fails open looks healthy until somebody checks it with an image it should refuse. In the test run, `quay.io/evil/miner:1` got `pod/probe created` while the back end was down. A missing volume mount is the most common reason the API server doesn't come back, and the test run's log said `couldn't init admission plugin "ImagePolicyWebhook": stat /etc/kubernetes/policy-webhook/kubeconfig.yaml: no such file or directory`.
+**Exam traps.** Task 7 shows the risk in the last row: a webhook that fails open can look healthy until tested with an image it should refuse. In the test run, `quay.io/evil/miner:1` returned `pod/probe created` while the back end was down. A missing volume mount is a common reason the API server fails to start. The test log said `couldn't init admission plugin "ImagePolicyWebhook": stat /etc/kubernetes/policy-webhook/kubeconfig.yaml: no such file or directory`.
 
 ## Concept: signatures
 
-A registry rule says where an image comes from, but not who built it. An attacker who steals a CI token pushes a poisoned image to your own trusted registry, and the rule lets it in.
+A registry allow list checks where an image is stored, but not who built it. Someone who steals a CI token could push a poisoned image to a trusted registry, and the allow list would accept it.
 
-A **signature** closes that gap by tying an image digest to the key or identity that built it. Signing works in three steps:
+A **signature** links an image digest to the key or identity that built it. Signing works in three steps:
 
 1. The build system signs the image's digest with a private key, after the scans pass.
 2. The signature goes to the registry, stored next to the image.
 3. At admission, a policy checks the signature with the matching public key, and refuses images without a valid one.
 
-**cosign**, from the Sigstore project, does steps 1 and 2. It signs with a key pair (`cosign sign --key cosign.key <image>@<digest>`, then `cosign verify --key cosign.pub <image>`) or without a stored key. Keyless signing uses a short-lived certificate tied to an identity, such as the CI system's login, and writes the signature to a public transparency log, an append-only record that anybody checks later. Kubernetes signs its own release binaries this way, and Kyverno's `verifyImages` rule or the Sigstore policy controller does step 3.
+**cosign**, from the Sigstore project, performs steps 1 and 2. It can sign with a key pair (`cosign sign --key cosign.key <image>@<digest>`, then `cosign verify --key cosign.pub <image>`) or without a stored key. Keyless signing uses a short-lived certificate tied to an identity, such as a CI login. It also writes the signature to a public **transparency log**, an append-only record that anyone can check later. Kubernetes signs its release binaries this way. Kyverno's `verifyImages` rule or the Sigstore policy controller performs step 3.
 
-Sign the digest, not the tag, because a tag moves, so a signature on a tag says nothing about the build that runs tomorrow.
+Sign the digest, not the tag. A tag can move, so a signature for the tag does not prove which build will run later.
 
-The practice cluster doesn't run a signing flow, because that needs a registry you push to, so learn the commands and their order for the exam.
+The practice cluster has no image-signing flow because it would need a registry to push to. Learn the command sequence for the exam.
 
-**What this stops.** A signature check stops images that your build system never produced, even when they sit in your own registry under a familiar name.
+**What this stops.** A signature check can reject images that your build system did not produce, even if they are stored under a familiar name in your own registry.
 
 ## The bigger picture: trust nothing you didn't check
 
-The supply chain controls answer three different questions. kubesec, small images and scanning ask "is this image any good?", signatures and digests ask "is this the image we checked?", and admission asks "is the cluster willing to run it?". Each question needs its own tool, because each one fails in its own way.
+Supply-chain controls answer three separate questions. kubesec, smaller images and scans ask whether an image has risky settings or known vulnerabilities. Signatures and digests check whether it is the image you reviewed. Admission decides whether the cluster may run it. Each question needs its own control because each can fail in a different way.
 
-The industry calls the goal **provenance**, a verifiable record of where every artifact came from and what happened to it on the way. Frameworks such as SLSA describe levels of that, from "a script runs the build" up to "the build runs on a hardened service that signs a record of every input". Real platform teams usually wire it like this: CI builds from a minimal base, scans, writes an SBOM, signs the digest and pushes, and a policy engine in every cluster then admits only signed images from the company registry, pinned by digest. Scans keep running on the registry after release, because new CVEs appear for old images every week.
+**Provenance** is a verifiable record of where an artifact came from and what happened to it. Frameworks such as SLSA describe levels of provenance, from a script that runs a build to a hardened service that signs a record of every input. A common production flow is: CI builds from a minimal base image, scans it, creates an SBOM, signs its digest and pushes it. A policy engine in each cluster then allows only signed images from the company registry, pinned by digest. Teams continue scanning images after release because new CVEs appear in old code.
 
 ## Why this way
 
-**Why scan at build time and at run time?** A build-time scan sees the image once, but the CVE database changes every day, so the same image gets new findings after it shipped. Task 9 scans what the cluster runs today for exactly that reason.
+**Why scan both when building and later?** A build-time scan checks the image against the database at that time. The CVE database changes, so the same image may have new findings after release. Task 9 scans the images currently running in the cluster for this reason.
 
-**Why does admission call a webhook instead of reading a list?** Image rules change often and differ per company, covering registries, tags, signatures and scan results. A webhook keeps that logic outside the API server, where a team updates it without restarting the control plane.
+**Why does admission call a webhook instead of reading a list?** Each company may use different rules for registries, tags, signatures and scan results. A webhook keeps those rules outside the API server, so a team can update them without restarting the control plane.
 
-**Why fail closed?** A security rule that switches itself off during an outage protects nothing during the outage, which is exactly when attackers like to act. Failing closed turns a broken check into a visible problem that somebody fixes.
+**Why fail closed?** If a security check switches itself off during an outage, it protects nothing while it is down. Failing closed makes the outage visible and blocks new requests until someone repairs the check.
 
-**Why digests when signatures exist?** A signature check runs at admission, and the digest makes sure the node then pulls the exact build that passed, rather than whatever the tag points to by the time the pull happens.
+**Why use digests as well as signatures?** Admission checks the signature, while the digest ensures that the node pulls that exact build. A tag could point to a different build by the time the node pulls it.
 
 ## Task 1: Shrink a Dockerfile
 
 **Time budget:** 4 minutes. **Host:** `practice-control-plane`.
 
-```console
-$ ./lab.sh task setup 4.5.1
+**Command**
+
+```bash
+./lab.sh task setup 4.5.1
+```
+
+**Result**
+
+```text
 == setup task 4.5.1
 FROM ubuntu:latest
 RUN apt-get update && apt-get install -y python3 curl wget netcat-openbsd vim
@@ -237,12 +244,19 @@ USER 65534
 CMD ["python3", "/app/app.py"]
 ```
 
-The alpine image already has `python3`, so the `RUN` line goes, and the `USER root` line goes too, replaced by `USER 65534`. Exam tasks often hide a second `USER root` lower in the file, and the last one wins, so read to the end.
+The Alpine image already contains `python3`, so remove the `RUN` line. Replace `USER root` with `USER 65534`. Some exam files have a second `USER root` near the end. The last `USER` instruction takes effect, so check the whole file.
 
 </details>
 
-```console
-$ ./lab.sh task check 4.5.1
+**Command**
+
+```bash
+./lab.sh task check 4.5.1
+```
+
+**Result**
+
+```text
 == check task 4.5.1
   PASS  the base image has an explicit tag, not latest
   PASS  the base image is a slim, alpine or distroless variant
@@ -255,8 +269,15 @@ $ ./lab.sh task check 4.5.1
 
 **Time budget:** 6 minutes. **Host:** `practice-control-plane`.
 
-```console
-$ ./lab.sh task setup 4.5.2
+**Command**
+
+```bash
+./lab.sh task setup 4.5.2
+```
+
+**Result**
+
+```text
 == setup task 4.5.2
 pod/web created
 pod/cache created
@@ -271,31 +292,86 @@ pod/web condition met
 <details>
 <summary>Solution</summary>
 
-List the images first, then scan each one:
+First list the images, then scan each distinct image:
 
-```console
-root@practice-control-plane:~# k -n scan get pods -o custom-columns=POD:.metadata.name,IMAGE:.spec.containers[0].image
+**Command**
+
+```bash
+k -n scan get pods -o custom-columns=POD:.metadata.name,IMAGE:.spec.containers[0].image
+```
+
+**Result**
+
+```text
 POD     IMAGE
 cache   redis:6.0.5
 tools   busybox:1.36
 web     nginx:1.19.0
-root@practice-control-plane:~# trivy image --severity CRITICAL --quiet nginx:1.19.0 | grep Total
+```
+
+**Command**
+
+```bash
+trivy image --severity CRITICAL --quiet nginx:1.19.0 | grep Total
+```
+
+**Result**
+
+```text
 Total: 44 (CRITICAL: 44)
-root@practice-control-plane:~# trivy image --severity CRITICAL --quiet redis:6.0.5 | grep Total
+```
+
+**Command**
+
+```bash
+trivy image --severity CRITICAL --quiet redis:6.0.5 | grep Total
+```
+
+**Result**
+
+```text
 Total: 17 (CRITICAL: 17)
 Total: 5 (CRITICAL: 5)
-root@practice-control-plane:~# trivy image --severity CRITICAL --quiet busybox:1.36 | grep Total
-root@practice-control-plane:~# k -n scan delete pod web cache
+```
+
+**Command**
+
+```bash
+trivy image --severity CRITICAL --quiet busybox:1.36 | grep Total
+```
+
+**Result**
+
+```text
+No output.
+```
+
+**Command**
+
+```bash
+k -n scan delete pod web cache
+```
+
+**Result**
+
+```text
 pod "web" deleted from scan namespace
 pod "cache" deleted from scan namespace
 ```
 
-`--quiet` hides the progress bars, and the `Total` line gives the count per target. In the test run, trivy reported 44 CRITICAL findings for `nginx:1.19.0`, 22 for `redis:6.0.5` and none for `busybox:1.36`.
+`--quiet` hides the progress bars. The `Total` line shows the findings for each image. In the test run, trivy found 44 CRITICAL issues in `nginx:1.19.0`, 22 in `redis:6.0.5` and none in `busybox:1.36`.
 
 </details>
 
-```console
-$ ./lab.sh task check 4.5.2
+**Command**
+
+```bash
+./lab.sh task check 4.5.2
+```
+
+**Result**
+
+```text
 == check task 4.5.2
   PASS  pod web (nginx:1.19.0, CRITICAL findings) is gone
   PASS  pod cache (redis:6.0.5, CRITICAL findings) is gone
@@ -307,8 +383,15 @@ $ ./lab.sh task check 4.5.2
 
 **Time budget:** 5 minutes. **Host:** `practice-control-plane`.
 
-```console
-$ ./lab.sh task setup 4.5.3
+**Command**
+
+```bash
+./lab.sh task setup 4.5.3
+```
+
+**Result**
+
+```text
 == setup task 4.5.3
   /root/cks is ready
 ```
@@ -322,20 +405,69 @@ $ ./lab.sh task setup 4.5.3
 <details>
 <summary>Solution</summary>
 
-```console
-root@practice-control-plane:~# cd /root/cks
-root@practice-control-plane:~/cks# bom generate --image registry.k8s.io/kube-proxy:v1.37.1 --format json --output kube-proxy.spdx.json
+**Command**
+
+```bash
+cd /root/cks
+```
+
+**Result**
+
+```text
+No output.
+```
+
+**Command**
+
+```bash
+bom generate --image registry.k8s.io/kube-proxy:v1.37.1 --format json --output kube-proxy.spdx.json
+```
+
+**Result**
+
+```text
 level=info msg="bom v0.8.0: Generating SPDX Bill of Materials"
 level=info msg="Package SPDXRef-Package-registry.k8s.io-kube-proxy-v1.37.1 has 4 relationships defined"
 ...
-root@practice-control-plane:~/cks# trivy image --format cyclonedx --output kube-proxy.cdx.json registry.k8s.io/kube-proxy:v1.37.1
+```
+
+**Command**
+
+```bash
+trivy image --format cyclonedx --output kube-proxy.cdx.json registry.k8s.io/kube-proxy:v1.37.1
+```
+
+**Result**
+
+```text
 2026-11-15T15:05:20Z	INFO	"--format cyclonedx" disables security scanning. Specify "--scanners vuln" explicitly if you want to include vulnerabilities in the "cyclonedx" report.
 2026-11-15T15:05:21Z	INFO	Detected OS	family="debian" version="12.15"
 2026-11-15T15:05:21Z	INFO	Number of language-specific files	num=3
 ...
-root@practice-control-plane:~/cks# grep -A3 '"name": "iptables"' kube-proxy.spdx.json | grep -m1 versionInfo
+```
+
+**Command**
+
+```bash
+grep -A3 '"name": "iptables"' kube-proxy.spdx.json | grep -m1 versionInfo
+```
+
+**Result**
+
+```text
       "versionInfo": "1.8.9-2",
-root@practice-control-plane:~/cks# echo 1.8.9-2 > iptables-version.txt
+```
+
+**Command**
+
+```bash
+echo 1.8.9-2 > iptables-version.txt
+```
+
+**Result**
+
+```text
+No output.
 ```
 
 bom 0.8.0 writes JSON by default, and `--format tag-value` gives the older text format. Older bom versions defaulted to tag-value, so pass `--format json` anyway. In the test run, bom took 4 seconds and listed 266 packages, trivy listed 172 components, and `iptables` had version `1.8.9-2`. The two tools count differently, because bom also lists every Go module inside the Kubernetes binaries.
@@ -344,8 +476,15 @@ An SBOM is also something trivy scans later, without the image, with `trivy sbom
 
 </details>
 
-```console
-$ ./lab.sh task check 4.5.3
+**Command**
+
+```bash
+./lab.sh task check 4.5.3
+```
+
+**Result**
+
+```text
 == check task 4.5.3
   PASS  /root/cks/kube-proxy.spdx.json is SPDX JSON for kube-proxy v1.37.1
   PASS  /root/cks/kube-proxy.cdx.json is a CycloneDX SBOM
@@ -357,8 +496,15 @@ $ ./lab.sh task check 4.5.3
 
 **Time budget:** 6 minutes. **Host:** `practice-control-plane`.
 
-```console
-$ ./lab.sh task setup 4.5.4
+**Command**
+
+```bash
+./lab.sh task setup 4.5.4
+```
+
+**Result**
+
+```text
 == setup task 4.5.4
 score -39 critical ['Privileged', 'HostPID']
 ```
@@ -370,8 +516,15 @@ The setup prints kubesec's verdict on the manifest, which in the test run was `s
 <details>
 <summary>Solution</summary>
 
-```console
-root@practice-control-plane:~# kubesec scan /root/cks/report.yaml | less
+**Command**
+
+```bash
+kubesec scan /root/cks/report.yaml | less
+```
+
+**Result**
+
+```text
 [
   {
     "object": "Pod/report.reports",
@@ -430,11 +583,28 @@ spec:
       limits: {cpu: 100m, memory: 32Mi}
 ```
 
-```console
-root@practice-control-plane:~# kubesec scan /root/cks/report.yaml | grep -E '"score"|"message"'
+**Command**
+
+```bash
+kubesec scan /root/cks/report.yaml | grep -E '"score"|"message"'
+```
+
+**Result**
+
+```text
     "message": "Passed with a score of 10 points",
     "score": 10,
-root@practice-control-plane:~# k apply -f /root/cks/report.yaml
+```
+
+**Command**
+
+```bash
+k apply -f /root/cks/report.yaml
+```
+
+**Result**
+
+```text
 pod/report unchanged
 ```
 
@@ -442,8 +612,15 @@ In the test run, the score went from -39 to 10. The `sleep` command writes nothi
 
 </details>
 
-```console
-$ ./lab.sh task check 4.5.4
+**Command**
+
+```bash
+./lab.sh task check 4.5.4
+```
+
+**Result**
+
+```text
 == check task 4.5.4
   PASS  kubesec finds no critical issue and scores 8 or more
   PASS  pod report runs in namespace reports
@@ -455,8 +632,15 @@ $ ./lab.sh task check 4.5.4
 
 **Time budget:** 10 minutes. **Host:** `practice-control-plane`.
 
-```console
-$ ./lab.sh task setup 4.5.5
+**Command**
+
+```bash
+./lab.sh task setup 4.5.5
+```
+
+**Result**
+
+```text
 == setup task 4.5.5
 active
 registry.k8s.io/
@@ -502,12 +686,39 @@ The API server reads two folders it doesn't mount yet, `/etc/kubernetes/admissio
 
 When the API server answers again, test one image the policy must refuse and one it must allow:
 
-```console
-root@practice-control-plane:~# k run t1 --image=nginx:latest --dry-run=server
+**Command**
+
+```bash
+k run t1 --image=nginx:latest --dry-run=server
+```
+
+**Result**
+
+```text
 Error from server (Forbidden): pods "t1" is forbidden: image policy webhook backend denied one or more images: image docker.io/library/nginx:latest has no tag or uses latest
-root@practice-control-plane:~# k run t2 --image=busybox:1.36 --dry-run=server -- sleep 1
+```
+
+**Command**
+
+```bash
+k run t2 --image=busybox:1.36 --dry-run=server -- sleep 1
+```
+
+**Result**
+
+```text
 pod/t2 created (server dry run)
-root@practice-control-plane:~# journalctl -u image-policy -n 5
+```
+
+**Command**
+
+```bash
+journalctl -u image-policy -n 5
+```
+
+**Result**
+
+```text
 Nov 15 15:04:40 practice-control-plane systemd[1]: image-policy.service: Deactivated successfully.
 Nov 15 15:04:40 practice-control-plane systemd[1]: Stopped image-policy.service - ImagePolicyWebhook back end for the CKS practice cluster.
 Nov 15 15:04:40 practice-control-plane systemd[1]: Started image-policy.service - ImagePolicyWebhook back end for the CKS practice cluster.
@@ -519,8 +730,15 @@ In the test run, the first command failed with `image policy webhook backend den
 
 </details>
 
-```console
-$ ./lab.sh task check 4.5.5
+**Command**
+
+```bash
+./lab.sh task check 4.5.5
+```
+
+**Result**
+
+```text
 == check task 4.5.5
   PASS  the API server enables ImagePolicyWebhook
   PASS  the admission configuration sets defaultAllow: false
@@ -534,8 +752,15 @@ $ ./lab.sh task check 4.5.5
 
 **Time budget:** 8 minutes. **Host:** `practice-control-plane`.
 
-```console
-$ ./lab.sh task setup 4.5.6
+**Command**
+
+```bash
+./lab.sh task setup 4.5.6
+```
+
+**Result**
+
+```text
 == setup task 4.5.6
   the API server restarted with the changed files at 15:06:39
 ```
@@ -547,11 +772,28 @@ $ ./lab.sh task setup 4.5.6
 
 `kubectl` fails while the API server is down, so read the API server's last words on the node:
 
-```console
-root@practice-control-plane:~# crictl ps -a --name kube-apiserver
+**Command**
+
+```bash
+crictl ps -a --name kube-apiserver
+```
+
+**Result**
+
+```text
 CONTAINER           IMAGE               CREATED             STATE               NAME                ATTEMPT             POD ID              POD                     NAMESPACE
 7cf2701fac743       98d6e75e244ec       8 seconds ago       Exited              kube-apiserver      2                   deb178f6957eb       kube-apiserver-practice-control-plane   kube-system
-root@practice-control-plane:~# crictl logs <id of the newest exited container>
+```
+
+**Command**
+
+```bash
+crictl logs <id of the newest exited container>
+```
+
+**Result**
+
+```text
 ...
 E1115 15:06:51.929151       1 run.go:72] "command failed" err="failed to apply admission: couldn't init admission plugin \"ImagePolicyWebhook\": stat /etc/kubernetes/webhook/kubeconfig.yaml: no such file or directory"
 ```
@@ -566,8 +808,15 @@ Error from server (Forbidden): pods "x509" is forbidden: Post "https://localhost
 
 The kubeconfig's `certificate-authority` points to the cluster's CA, `/etc/kubernetes/pki/ca.crt`, which never signed the back end's certificate, so set it to `/etc/kubernetes/policy-webhook/ca.crt`. The API server reads the kubeconfig only at start, and the manifest didn't change, so restart it the way [module 4.4, task 5](04-hardening-workloads.md#task-5-rotate-the-encryption-key) does, by moving the manifest out of the folder and back. Then test:
 
-```console
-root@practice-control-plane:~# k run t --image=quay.io/evil/miner:1 --dry-run=server
+**Command**
+
+```bash
+k run t --image=quay.io/evil/miner:1 --dry-run=server
+```
+
+**Result**
+
+```text
 Error from server (Forbidden): pods "t" is forbidden: image policy webhook backend denied one or more images: image quay.io/evil/miner:1 is not from an allowed registry
 ```
 
@@ -575,8 +824,15 @@ In the test run, that printed `image policy webhook backend denied one or more i
 
 </details>
 
-```console
-$ ./lab.sh task check 4.5.6
+**Command**
+
+```bash
+./lab.sh task check 4.5.6
+```
+
+**Result**
+
+```text
 == check task 4.5.6
   PASS  the API server answers
   PASS  ImagePolicyWebhook stays enabled, with defaultAllow: false
@@ -589,8 +845,15 @@ $ ./lab.sh task check 4.5.6
 
 **Time budget:** 6 minutes. **Host:** `practice-control-plane`.
 
-```console
-$ ./lab.sh task setup 4.5.7
+**Command**
+
+```bash
+./lab.sh task setup 4.5.7
+```
+
+**Result**
+
+```text
 == setup task 4.5.7
   quay.io/evil/miner:1 today: pod/probe created (server dry run)
 ```
@@ -604,33 +867,95 @@ The setup shows the hole, which in the test run read `quay.io/evil/miner:1 today
 
 Two things are wrong, and both have to change, because fixing either one alone leaves the cluster broken in a different way:
 
-```console
-root@practice-control-plane:~# grep defaultAllow /etc/kubernetes/admission/admission-config.yaml     # defaultAllow: true
+**Command**
+
+```bash
+grep defaultAllow /etc/kubernetes/admission/admission-config.yaml     # defaultAllow: true
+```
+
+**Result**
+
+```text
       defaultAllow: true
-root@practice-control-plane:~# systemctl status image-policy                                         # inactive, disabled
+```
+
+**Command**
+
+```bash
+systemctl status image-policy                                         # inactive, disabled
+```
+
+**Result**
+
+```text
 ○ image-policy.service - ImagePolicyWebhook back end for the CKS practice cluster
      Loaded: loaded (/etc/systemd/system/image-policy.service; disabled; preset: enabled)
     Drop-In: /run/systemd/system/service.d
              └─zzz-lxc-service.conf
      Active: inactive (dead)
 ...
-root@practice-control-plane:~# journalctl -u image-policy -n 2
+```
+
+**Command**
+
+```bash
+journalctl -u image-policy -n 2
+```
+
+**Result**
+
+```text
 Nov 15 15:08:45 practice-control-plane systemd[1]: image-policy.service: Deactivated successfully.
 Nov 15 15:08:45 practice-control-plane systemd[1]: Stopped image-policy.service - ImagePolicyWebhook back end for the CKS practice cluster.
 ```
 
-```console
-root@practice-control-plane:~# sed -i 's/defaultAllow: true/defaultAllow: false/' /etc/kubernetes/admission/admission-config.yaml
-root@practice-control-plane:~# systemctl enable --now image-policy
+**Command**
+
+```bash
+sed -i 's/defaultAllow: true/defaultAllow: false/' /etc/kubernetes/admission/admission-config.yaml
+```
+
+**Result**
+
+```text
+No output.
+```
+
+**Command**
+
+```bash
+systemctl enable --now image-policy
+```
+
+**Result**
+
+```text
 Created symlink /etc/systemd/system/multi-user.target.wants/image-policy.service → /etc/systemd/system/image-policy.service.
 ```
 
 Restart the API server by moving its manifest out and back, as in task 6, and test both sides:
 
-```console
-root@practice-control-plane:~# k run ok --image=busybox:1.36 --dry-run=server -- sleep 1         # created
+**Command**
+
+```bash
+k run ok --image=busybox:1.36 --dry-run=server -- sleep 1         # created
+```
+
+**Result**
+
+```text
 pod/ok created (server dry run)
-root@practice-control-plane:~# k run bad --image=quay.io/evil/miner:1 --dry-run=server           # denied
+```
+
+**Command**
+
+```bash
+k run bad --image=quay.io/evil/miner:1 --dry-run=server           # denied
+```
+
+**Result**
+
+```text
 Error from server (Forbidden): pods "bad" is forbidden: image policy webhook backend denied one or more images: image quay.io/evil/miner:1 is not from an allowed registry
 ```
 
@@ -638,8 +963,15 @@ Error from server (Forbidden): pods "bad" is forbidden: image policy webhook bac
 
 </details>
 
-```console
-$ ./lab.sh task check 4.5.7
+**Command**
+
+```bash
+./lab.sh task check 4.5.7
+```
+
+**Result**
+
+```text
 == check task 4.5.7
   PASS  the admission configuration sets defaultAllow: false
   PASS  the image-policy service runs and starts at boot
@@ -652,8 +984,15 @@ $ ./lab.sh task check 4.5.7
 
 **Time budget:** 4 minutes. **Host:** `practice-control-plane`.
 
-```console
-$ ./lab.sh task setup 4.5.8
+**Command**
+
+```bash
+./lab.sh task setup 4.5.8
+```
+
+**Result**
+
+```text
 == setup task 4.5.8
 deployment.apps/web created
 Waiting for deployment "web" rollout to finish: 0 of 1 updated replicas are available...
@@ -667,12 +1006,39 @@ deployment "web" successfully rolled out
 
 Read the digest from the running pod, then set it on the Deployment:
 
-```console
-root@practice-control-plane:~# k -n pinned get pod -l app=web -o jsonpath='{.items[0].status.containerStatuses[0].imageID}'; echo
+**Command**
+
+```bash
+k -n pinned get pod -l app=web -o jsonpath='{.items[0].status.containerStatuses[0].imageID}'; echo
+```
+
+**Result**
+
+```text
 docker.io/library/nginx@sha256:65645c7bb6a0661892a8b03b89d0743208a18dd2f3f17a54ef4b76fb8e2f2a10
-root@practice-control-plane:~# k -n pinned set image deploy/web nginx=nginx@sha256:<the digest>
+```
+
+**Command**
+
+```bash
+k -n pinned set image deploy/web nginx=nginx@sha256:<the digest>
+```
+
+**Result**
+
+```text
 deployment.apps/web image updated
-root@practice-control-plane:~# k -n pinned rollout status deploy web
+```
+
+**Command**
+
+```bash
+k -n pinned rollout status deploy web
+```
+
+**Result**
+
+```text
 Waiting for deployment "web" rollout to finish: 1 old replicas are pending termination...
 Waiting for deployment "web" rollout to finish: 1 old replicas are pending termination...
 deployment "web" successfully rolled out
@@ -684,8 +1050,15 @@ In the test run, the imageID was `docker.io/library/nginx@sha256:65645c7bb6a0661
 
 </details>
 
-```console
-$ ./lab.sh task check 4.5.8
+**Command**
+
+```bash
+./lab.sh task check 4.5.8
+```
+
+**Result**
+
+```text
 == check task 4.5.8
   PASS  Deployment web names its image by a sha256 digest
   PASS  the digest is the one nginx:1.27-alpine had on the node
@@ -697,8 +1070,15 @@ $ ./lab.sh task check 4.5.8
 
 **Time budget:** 7 minutes. **Host:** `practice-control-plane`.
 
-```console
-$ ./lab.sh task setup 4.5.9
+**Command**
+
+```bash
+./lab.sh task setup 4.5.9
+```
+
+**Result**
+
+```text
 == setup task 4.5.9
 deployment.apps/web created
 deployment.apps/tools created
@@ -713,26 +1093,84 @@ deployment.apps/pause created
 
 List the images per Deployment, then scan each distinct image once:
 
-```console
-root@practice-control-plane:~# k get deploy -n prod-a -o custom-columns=NAME:.metadata.name,IMAGE:.spec.template.spec.containers[*].image
+**Command**
+
+```bash
+k get deploy -n prod-a -o custom-columns=NAME:.metadata.name,IMAGE:.spec.template.spec.containers[*].image
+```
+
+**Result**
+
+```text
 NAME    IMAGE
 tools   busybox:1.36
 web     nginx:1.19.0
-root@practice-control-plane:~# k get deploy -n prod-b -o custom-columns=NAME:.metadata.name,IMAGE:.spec.template.spec.containers[*].image
+```
+
+**Command**
+
+```bash
+k get deploy -n prod-b -o custom-columns=NAME:.metadata.name,IMAGE:.spec.template.spec.containers[*].image
+```
+
+**Result**
+
+```text
 NAME    IMAGE
 cache   redis:6.0.5
 pause   registry.k8s.io/pause:3.10
-root@practice-control-plane:~# for img in nginx:1.19.0 busybox:1.36 redis:6.0.5 registry.k8s.io/pause:3.10; do
+```
+
+**Command**
+
+```bash
+for img in nginx:1.19.0 busybox:1.36 redis:6.0.5 registry.k8s.io/pause:3.10; do
+```
+
+**Result**
+
+```text
   echo "$img $(trivy image --quiet --severity CRITICAL $img | grep -m1 Total)"
 done
 nginx:1.19.0 Total: 44 (CRITICAL: 44)
 busybox:1.36 
 redis:6.0.5 Total: 17 (CRITICAL: 17)
 registry.k8s.io/pause:3.10 
-root@practice-control-plane:~# printf 'nginx:1.19.0\nredis:6.0.5\n' > /root/cks/critical-images.txt
-root@practice-control-plane:~# k -n prod-a scale deploy web --replicas=0
+```
+
+**Command**
+
+```bash
+printf 'nginx:1.19.0\nredis:6.0.5\n' > /root/cks/critical-images.txt
+```
+
+**Result**
+
+```text
+No output.
+```
+
+**Command**
+
+```bash
+k -n prod-a scale deploy web --replicas=0
+```
+
+**Result**
+
+```text
 deployment.apps/web scaled
-root@practice-control-plane:~# k -n prod-b scale deploy cache --replicas=0
+```
+
+**Command**
+
+```bash
+k -n prod-b scale deploy cache --replicas=0
+```
+
+**Result**
+
+```text
 deployment.apps/cache scaled
 ```
 
@@ -740,8 +1178,15 @@ In the test run, trivy found 44 CRITICAL findings in `nginx:1.19.0`, 22 in `redi
 
 </details>
 
-```console
-$ ./lab.sh task check 4.5.9
+**Command**
+
+```bash
+./lab.sh task check 4.5.9
+```
+
+**Result**
+
+```text
 == check task 4.5.9
   PASS  /root/cks/critical-images.txt lists exactly the images with CRITICAL findings
   PASS  the Deployments running those images are scaled to 0
@@ -753,8 +1198,15 @@ $ ./lab.sh task check 4.5.9
 
 **Time budget:** 4 minutes. **Host:** `practice-control-plane`.
 
-```console
-$ ./lab.sh task setup 4.5.10
+**Command**
+
+```bash
+./lab.sh task setup 4.5.10
+```
+
+**Result**
+
+```text
 == setup task 4.5.10
 app-1.cdx.json
 app-2.cdx.json
@@ -768,21 +1220,57 @@ app-3.cdx.json
 
 `trivy sbom` reads the package list from the file and checks it against the database, with no image to pull:
 
-```console
-root@practice-control-plane:~# cd /root/cks/sboms
-root@practice-control-plane:~/cks/sboms# for f in app-*.cdx.json; do echo "$f: $(trivy sbom --quiet --severity CRITICAL $f | grep -m1 Total)"; done
+**Command**
+
+```bash
+cd /root/cks/sboms
+```
+
+**Result**
+
+```text
+No output.
+```
+
+**Command**
+
+```bash
+for f in app-*.cdx.json; do echo "$f: $(trivy sbom --quiet --severity CRITICAL $f | grep -m1 Total)"; done
+```
+
+**Result**
+
+```text
 app-1.cdx.json: 
 app-2.cdx.json: Total: 44 (CRITICAL: 44)
 app-3.cdx.json: 
-root@practice-control-plane:~/cks/sboms# echo app-2.cdx.json > /root/cks/risky-sboms.txt
+```
+
+**Command**
+
+```bash
+echo app-2.cdx.json > /root/cks/risky-sboms.txt
+```
+
+**Result**
+
+```text
+No output.
 ```
 
 In the test run, `app-2.cdx.json` showed `Total: 44 (CRITICAL: 44)`, and the other two printed nothing. That is the point of an SBOM, because the scan took under a second per file and needed no registry. `--exit-code 1` makes trivy fail when it finds something, which suits a loop or a CI step.
 
 </details>
 
-```console
-$ ./lab.sh task check 4.5.10
+**Command**
+
+```bash
+./lab.sh task check 4.5.10
+```
+
+**Result**
+
+```text
 == check task 4.5.10
   PASS  /root/cks/risky-sboms.txt names exactly the SBOMs with CRITICAL findings
 == task 4.5.10: 1 passed, 0 failed

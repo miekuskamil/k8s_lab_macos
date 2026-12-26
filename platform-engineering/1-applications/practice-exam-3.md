@@ -4,7 +4,7 @@
 
 **Before the practice exam:** [practice exam 2](practice-exam-2.md), and the [practice cluster](../practice-cluster.md#the-application-extras) with the application extras.
 
-This practice exam is the hardest of the three, harder than most real exam tasks. Each task asks for several objects that have to fit together, such as a StatefulSet with a claim per pod, three NetworkPolicies for three tiers, or a ClusterRole bound in two namespaces, and a few tasks need a flag that the earlier domains only mention once. It has 16 tasks worth 100 points, with the same 2-hour clock, and 80 points inside the time is a good sign for the exam.
+This is the most demanding of the three practice exams. Each task combines objects that must work together, such as a StatefulSet and its claims or several NetworkPolicies for different tiers. Some also depend on a less common command option. There are 16 tasks worth 100 points and the same 2-hour limit; a score of 80 or more within that time is a good sign of exam readiness.
 
 ## Rules
 

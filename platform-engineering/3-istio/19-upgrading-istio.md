@@ -122,8 +122,15 @@ The Istio team recommends an optional extra step: run the **new** version's prec
 
 In the second terminal, send a request every 0.1 seconds and print anything that isn't a `200`:
 
-```console
-$ while true; do c=$(curl -s -o /dev/null -m 3 -w '%{http_code}' http://localhost:8080/api/orders); [ "$c" = 200 ] || echo "$(date +%T) $c"; sleep 0.1; done
+**Command**
+
+```bash
+while true; do c=$(curl -s -o /dev/null -m 3 -w '%{http_code}' http://localhost:8080/api/orders); [ "$c" = 200 ] || echo "$(date +%T) $c"; sleep 0.1; done
+```
+
+**Result**
+
+```text
 11:14:49 000
 11:14:49 000
 11:14:50 000
@@ -137,21 +144,46 @@ The loop runs until you press Ctrl-C and prints only failed requests. The transc
 
 Back in the first terminal, make sure module 3.9's sidecar namespace exists, so you upgrade a sidecar too:
 
-```console
-$ kubectl apply -f platform-engineering/manifests/3.9-sidecar-namespace.yaml -f platform-engineering/manifests/3.9-sidecar-apps.yaml
+**Command**
+
+```bash
+kubectl apply -f platform-engineering/manifests/3.9-sidecar-namespace.yaml -f platform-engineering/manifests/3.9-sidecar-apps.yaml
+```
+
+**Result**
+
+```text
 namespace/course-sidecar created
 serviceaccount/httpbin created
 serviceaccount/client created
 deployment.apps/httpbin created
 service/httpbin created
 deployment.apps/client created
+```
 
-$ helm repo update istio
+**Command**
+
+```bash
+helm repo update istio
+```
+
+**Result**
+
+```text
 Hang tight while we grab the latest from your chart repositories...
 ...Successfully got an update from the "istio" chart repository
 Update Complete. ⎈Happy Helming!⎈
+```
 
-$ helm -n istio-system list
+**Command**
+
+```bash
+helm -n istio-system list
+```
+
+**Result**
+
+```text
 NAME      	NAMESPACE   	REVISION	UPDATED                             	STATUS  	CHART         	APP VERSION
 istio-base	istio-system	1       	2026-11-15 11:11:18.064196 +0000 UTC	deployed	base-1.24.2   	1.24.2
 istio-cni 	istio-system	1       	2026-11-15 11:11:24.918523 +0000 UTC	deployed	cni-1.24.2    	1.24.2
@@ -163,9 +195,16 @@ ztunnel   	istio-system	1       	2026-11-15 11:11:32.905379 +0000 UTC	deployed	z
 
 ### 1. Upgrade the CRDs
 
-```console
-$ helm upgrade istio-base istio/base -n istio-system --version 1.25.5 \
+**Command**
+
+```bash
+helm upgrade istio-base istio/base -n istio-system --version 1.25.5 \
   -f helm/istio-base-values.yaml --force-conflicts --wait
+```
+
+**Result**
+
+```text
 Release "istio-base" has been upgraded. Happy Helming!
 NAME: istio-base
 LAST DEPLOYED: Sun Nov 15 11:13:58 2026
@@ -179,10 +218,17 @@ TEST SUITE: None
 
 ### 2. Install the new control plane as a canary
 
-```console
-$ helm install istiod-1-25-5 istio/istiod -n istio-system --version 1.25.5 \
+**Command**
+
+```bash
+helm install istiod-1-25-5 istio/istiod -n istio-system --version 1.25.5 \
   --set revision=1-25-5 --set profile=ambient --set global.platform=k3s \
   -f helm/istiod-values.yaml --wait
+```
+
+**Result**
+
+```text
 NAME: istiod-1-25-5
 LAST DEPLOYED: Sun Nov 15 11:13:59 2026
 NAMESPACE: istio-system
@@ -192,13 +238,31 @@ DESCRIPTION: Install complete
 TEST SUITE: None
 NOTES:
 ...
+```
 
-$ kubectl -n istio-system get deploy -l app=istiod -L istio.io/rev
+**Command**
+
+```bash
+kubectl -n istio-system get deploy -l app=istiod -L istio.io/rev
+```
+
+**Result**
+
+```text
 NAME            READY   UP-TO-DATE   AVAILABLE   AGE     REV
 istiod          1/1     1            1           2m46s   default
 istiod-1-25-5   1/1     1            1           4s      1-25-5
+```
 
-$ istioctl proxy-status
+**Command**
+
+```bash
+istioctl proxy-status
+```
+
+**Result**
+
+```text
 NAME                                                 CLUSTER        ISTIOD                    VERSION     SUBSCRIBED TYPES
 client-588f9f56c-j2p7b.course-sidecar                Kubernetes     istiod-5c5bf76f-7c8wc     1.24.2      4 (CDS,LDS,EDS,RDS)
 httpbin-fb884c77d-fj6zz.course-sidecar               Kubernetes     istiod-5c5bf76f-7c8wc     1.24.2      4 (CDS,LDS,EDS,RDS)
@@ -211,11 +275,29 @@ ztunnel-sc9gw.istio-system                           Kubernetes     istiod-5c5bf
 
 ### 3. Upgrade istio-cni in place
 
-```console
-$ BIN=$(helm -n istio-system get values istio-cni -o json | python3 -c 'import json,sys; print(json.load(sys.stdin)["cni"]["cniBinDir"])')
-$ helm upgrade istio-cni istio/cni -n istio-system --version 1.25.5 \
+**Command**
+
+```bash
+BIN=$(helm -n istio-system get values istio-cni -o json | python3 -c 'import json,sys; print(json.load(sys.stdin)["cni"]["cniBinDir"])')
+```
+
+**Result**
+
+```text
+No output.
+```
+
+**Command**
+
+```bash
+helm upgrade istio-cni istio/cni -n istio-system --version 1.25.5 \
   -f helm/istio-cni-values.yaml --set global.platform=k3s --set cni.cniBinDir="$BIN" \
   --force-conflicts --wait
+```
+
+**Result**
+
+```text
 I1115 11:14:05.161558   79247 warnings.go:107] "Warning: spec.template.metadata.annotations[container.apparmor.security.beta.kubernetes.io/install-cni]: deprecated since v1.30; use the \"appArmorProfile\" field instead"
 Release "istio-cni" has been upgraded. Happy Helming!
 NAME: istio-cni
@@ -232,9 +314,16 @@ The first line reuses the plugin directory that `provision.sh` detected on your 
 
 ### 4. Upgrade ztunnel in place
 
-```console
-$ helm upgrade ztunnel istio/ztunnel -n istio-system --version 1.25.5 \
+**Command**
+
+```bash
+helm upgrade ztunnel istio/ztunnel -n istio-system --version 1.25.5 \
   -f helm/ztunnel-values.yaml --set revision=1-25-5 --force-conflicts --wait
+```
+
+**Result**
+
+```text
 Release "ztunnel" has been upgraded. Happy Helming!
 NAME: ztunnel
 LAST DEPLOYED: Sun Nov 15 11:14:10 2026
@@ -244,8 +333,17 @@ REVISION: 2
 DESCRIPTION: Upgrade complete
 TEST SUITE: None
 ...
+```
 
-$ istioctl proxy-status --revision 1-25-5
+**Command**
+
+```bash
+istioctl proxy-status --revision 1-25-5
+```
+
+**Result**
+
+```text
 NAME                           CLUSTER        ISTIOD                             VERSION     SUBSCRIBED TYPES
 ztunnel-gvwj2.istio-system     Kubernetes     istiod-1-25-5-5f55c969bc-8bdcf     1.25.5      2 (WADS,WDS)
 ```
@@ -254,14 +352,39 @@ ztunnel-gvwj2.istio-system     Kubernetes     istiod-1-25-5-5f55c969bc-8bdcf    
 
 ### 5. Move the waypoint
 
-```console
-$ kubectl -n shop label gateway waypoint istio.io/rev=1-25-5
+**Command**
+
+```bash
+kubectl -n shop label gateway waypoint istio.io/rev=1-25-5
+```
+
+**Result**
+
+```text
 gateway.gateway.networking.k8s.io/waypoint labeled
+```
 
-$ kubectl -n shop rollout status deploy/waypoint
+**Command**
+
+```bash
+kubectl -n shop rollout status deploy/waypoint
+```
+
+**Result**
+
+```text
 deployment "waypoint" successfully rolled out
+```
 
-$ istioctl proxy-status --revision 1-25-5
+**Command**
+
+```bash
+istioctl proxy-status --revision 1-25-5
+```
+
+**Result**
+
+```text
 NAME                               CLUSTER        ISTIOD                             VERSION     SUBSCRIBED TYPES
 waypoint-6685b8ddd4-xlhv6.shop     Kubernetes     istiod-1-25-5-5f55c969bc-8bdcf     1.25.5      4 (CDS,LDS,EDS,WDS)
 ztunnel-gvwj2.istio-system         Kubernetes     istiod-1-25-5-5f55c969bc-8bdcf     1.25.5      2 (WADS,WDS)
@@ -271,11 +394,27 @@ ztunnel-gvwj2.istio-system         Kubernetes     istiod-1-25-5-5f55c969bc-8bdcf
 
 ### 6. Move the ingress gateway
 
-```console
-$ kubectl -n shop-ingress label gateway shop-gateway istio.io/rev=1-25-5
-gateway.gateway.networking.k8s.io/shop-gateway labeled
+**Command**
 
-$ kubectl -n shop-ingress rollout status deploy/shop-gateway-istio
+```bash
+kubectl -n shop-ingress label gateway shop-gateway istio.io/rev=1-25-5
+```
+
+**Result**
+
+```text
+gateway.gateway.networking.k8s.io/shop-gateway labeled
+```
+
+**Command**
+
+```bash
+kubectl -n shop-ingress rollout status deploy/shop-gateway-istio
+```
+
+**Result**
+
+```text
 deployment "shop-gateway-istio" successfully rolled out
 ```
 
@@ -283,27 +422,79 @@ deployment "shop-gateway-istio" successfully rolled out
 
 ### 7. Move the sidecars
 
-```console
-$ kubectl label ns course-sidecar istio-injection- istio.io/rev=1-25-5
-namespace/course-sidecar unlabeled
+**Command**
 
-$ kubectl -n course-sidecar get pods -o jsonpath='{range .items[*]}{.metadata.name} {.spec.containers[1].image}{"\n"}{end}'
+```bash
+kubectl label ns course-sidecar istio-injection- istio.io/rev=1-25-5
+```
+
+**Result**
+
+```text
+namespace/course-sidecar unlabeled
+```
+
+**Command**
+
+```bash
+kubectl -n course-sidecar get pods -o jsonpath='{range .items[*]}{.metadata.name} {.spec.containers[1].image}{"\n"}{end}'
+```
+
+**Result**
+
+```text
 client-588f9f56c-j2p7b docker.io/istio/proxyv2:1.24.2-distroless
 httpbin-fb884c77d-fj6zz docker.io/istio/proxyv2:1.24.2-distroless
+```
 
-$ kubectl -n course-sidecar rollout restart deploy
+**Command**
+
+```bash
+kubectl -n course-sidecar rollout restart deploy
+```
+
+**Result**
+
+```text
 deployment.apps/client restarted
 deployment.apps/httpbin restarted
+```
 
-$ kubectl -n course-sidecar rollout status deploy/client
+**Command**
+
+```bash
+kubectl -n course-sidecar rollout status deploy/client
+```
+
+**Result**
+
+```text
 deployment "client" successfully rolled out
+```
 
-$ kubectl -n course-sidecar get pods -o jsonpath='{range .items[*]}{.metadata.name} {.spec.containers[1].image}{"\n"}{end}'
+**Command**
+
+```bash
+kubectl -n course-sidecar get pods -o jsonpath='{range .items[*]}{.metadata.name} {.spec.containers[1].image}{"\n"}{end}'
+```
+
+**Result**
+
+```text
 client-588f9f56c-j2p7b docker.io/istio/proxyv2:1.24.2-distroless
 client-686495b75f-t8wgr docker.io/istio/proxyv2:1.25.5-distroless
 httpbin-7b4756dc58-9rgnl docker.io/istio/proxyv2:1.25.5-distroless
+```
 
-$ istioctl proxy-status
+**Command**
+
+```bash
+istioctl proxy-status
+```
+
+**Result**
+
+```text
 NAME     CLUSTER     ISTIOD     VERSION     SUBSCRIBED TYPES
 ```
 
@@ -311,13 +502,29 @@ NAME     CLUSTER     ISTIOD     VERSION     SUBSCRIBED TYPES
 
 ### 8. Point the defaults at the new control plane
 
-```console
-$ helm template istiod istio/istiod --version 1.25.5 -s templates/revision-tags.yaml \
-  --set revisionTags="{default}" --set revision=1-25-5 -n istio-system | kubectl apply -f -
-mutatingwebhookconfiguration.admissionregistration.k8s.io/istio-revision-tag-default created
+**Command**
 
-$ helm upgrade istio-base istio/base -n istio-system --version 1.25.5 \
+```bash
+helm template istiod istio/istiod --version 1.25.5 -s templates/revision-tags.yaml \
+  --set revisionTags="{default}" --set revision=1-25-5 -n istio-system | kubectl apply -f -
+```
+
+**Result**
+
+```text
+mutatingwebhookconfiguration.admissionregistration.k8s.io/istio-revision-tag-default created
+```
+
+**Command**
+
+```bash
+helm upgrade istio-base istio/base -n istio-system --version 1.25.5 \
   -f helm/istio-base-values.yaml --set defaultRevision=1-25-5 --force-conflicts --wait
+```
+
+**Result**
+
+```text
 Release "istio-base" has been upgraded. Happy Helming!
 NAME: istio-base
 LAST DEPLOYED: Sun Nov 15 11:15:48 2026
@@ -327,8 +534,17 @@ REVISION: 3
 DESCRIPTION: Upgrade complete
 TEST SUITE: None
 ...
+```
 
-$ kubectl get validatingwebhookconfiguration istiod-default-validator -o jsonpath='{.webhooks[0].clientConfig.service.name}{"\n"}'
+**Command**
+
+```bash
+kubectl get validatingwebhookconfiguration istiod-default-validator -o jsonpath='{.webhooks[0].clientConfig.service.name}{"\n"}'
+```
+
+**Result**
+
+```text
 istiod-1-25-5
 ```
 
@@ -339,15 +555,40 @@ istiod-1-25-5
 
 ### 9. Remove the old control plane
 
-```console
-$ helm -n istio-system delete istiod
-release "istiod" uninstalled
+**Command**
 
-$ kubectl -n istio-system get deploy -l app=istiod
+```bash
+helm -n istio-system delete istiod
+```
+
+**Result**
+
+```text
+release "istiod" uninstalled
+```
+
+**Command**
+
+```bash
+kubectl -n istio-system get deploy -l app=istiod
+```
+
+**Result**
+
+```text
 NAME            READY   UP-TO-DATE   AVAILABLE   AGE
 istiod-1-25-5   1/1     1            1           109s
+```
 
-$ kubectl apply --dry-run=server -f platform-engineering/manifests/3.11-serviceentry.yaml
+**Command**
+
+```bash
+kubectl apply --dry-run=server -f platform-engineering/manifests/3.11-serviceentry.yaml
+```
+
+**Result**
+
+```text
 serviceentry.networking.istio.io/httpbin-org created (server dry run)
 destinationrule.networking.istio.io/httpbin-org-tls created (server dry run)
 ```
@@ -384,8 +625,15 @@ The lab installs Istio with Helm. [Module 3.20](20-installing-istio.md) installs
 
 Nothing to clean up, because the upgrade stays. To return to Istio 1.24.2 for the rest of the course, rebuild the lab:
 
-```console
-$ ./lab.sh down --yes && ./lab.sh up
+**Command**
+
+```bash
+./lab.sh down --yes && ./lab.sh up
+```
+
+**Result**
+
+```text
 INFO[0000] Deleting cluster 'k8s-lab'
 INFO[0002] Deleting cluster network 'k3d-k8s-lab'
 INFO[0002] Deleting 1 attached volumes...

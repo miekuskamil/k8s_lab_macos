@@ -129,27 +129,91 @@ The direction of travel is towards fewer rewrites. IPv6 gives every pod a global
 
 The commands use the node container's name and two small helpers. `pidof_ctr` finds the process ID of a container on the node, which `nsenter` needs to enter a pod's network namespace, and `hold` keeps one connection to example.com open for 20 seconds, long enough to read it at every layer.
 
-```console
-$ N=k3d-k8s-lab-server-0
-$ pidof_ctr() { docker exec $N crictl inspect --output go-template --template '{{.info.pid}}' "$(docker exec $N crictl ps --label io.kubernetes.pod.namespace=$1 --name $2 -q | head -1)"; }
+**Command**
+
+```bash
+N=k3d-k8s-lab-server-0
+```
+
+**Result**
+
+```text
+No output.
+```
+
+**Command**
+
+```bash
+pidof_ctr() { docker exec $N crictl inspect --output go-template --template '{{.info.pid}}' "$(docker exec $N crictl ps --label io.kubernetes.pod.namespace=$1 --name $2 -q | head -1)"; }
+```
+
+**Result**
+
+```text
+No output.
 ```
 
 ### 1. Start a client in its own ambient namespace
 
-```console
-$ kubectl apply -f platform-engineering/manifests/3.16-outbound-client.yaml
+**Command**
+
+```bash
+kubectl apply -f platform-engineering/manifests/3.16-outbound-client.yaml
+```
+
+**Result**
+
+```text
 namespace/course-outbound created
 deployment.apps/client created
+```
 
-$ kubectl -n course-outbound rollout status deploy/client
+**Command**
+
+```bash
+kubectl -n course-outbound rollout status deploy/client
+```
+
+**Result**
+
+```text
 deployment "client" successfully rolled out
+```
 
-$ kubectl -n course-outbound get pod -l app=client -o wide
+**Command**
+
+```bash
+kubectl -n course-outbound get pod -l app=client -o wide
+```
+
+**Result**
+
+```text
 NAME                      READY   STATUS    RESTARTS   AGE   IP            NODE                   NOMINATED NODE   READINESS GATES
 client-79578b497d-jmm4q   1/1     Running   0          4s    10.42.0.204   k3d-k8s-lab-server-0   <none>           <none>
+```
 
-$ PODIP=$(kubectl -n course-outbound get pod -l app=client -o jsonpath='{.items[0].status.podIP}')
-$ kubectl -n course-outbound exec deploy/client -- curl -sv -o /dev/null https://example.com 2>&1 | grep -E "Trying|Immediate|Connected|< HTTP"
+**Command**
+
+```bash
+PODIP=$(kubectl -n course-outbound get pod -l app=client -o jsonpath='{.items[0].status.podIP}')
+```
+
+**Result**
+
+```text
+No output.
+```
+
+**Command**
+
+```bash
+kubectl -n course-outbound exec deploy/client -- curl -sv -o /dev/null https://example.com 2>&1 | grep -E "Trying|Immediate|Connected|< HTTP"
+```
+
+**Result**
+
+```text
 *   Trying [2606:4700:10::6814:179a]:443...
 * Immediate connect fail for 2606:4700:10::6814:179a: Network unreachable
 *   Trying [2606:4700:10::ac42:93f3]:443...
@@ -167,13 +231,29 @@ The call returns `HTTP/2 200`, but curl first tries two IPv6 addresses and gives
 
 Before any packet heads for example.com, the pod needs its address, and the question travels further than you might expect.
 
-```console
-$ kubectl -n course-outbound exec deploy/client -- cat /etc/resolv.conf
+**Command**
+
+```bash
+kubectl -n course-outbound exec deploy/client -- cat /etc/resolv.conf
+```
+
+**Result**
+
+```text
 search course-outbound.svc.cluster.local svc.cluster.local cluster.local
 nameserver 10.43.0.10
 options ndots:5
+```
 
-$ kubectl -n course-outbound exec deploy/client -- nslookup -type=a example.com
+**Command**
+
+```bash
+kubectl -n course-outbound exec deploy/client -- nslookup -type=a example.com
+```
+
+**Result**
+
+```text
 Server:		10.43.0.10
 Address:	10.43.0.10:53
 
@@ -182,26 +262,80 @@ Name:	example.com
 Address: 172.66.147.243
 Name:	example.com
 Address: 104.20.23.154
+```
 
-$ kubectl -n kube-system get configmap coredns -o jsonpath='{.data.Corefile}' | grep forward
+**Command**
+
+```bash
+kubectl -n kube-system get configmap coredns -o jsonpath='{.data.Corefile}' | grep forward
+```
+
+**Result**
+
+```text
     forward . /etc/resolv.conf
+```
 
-$ docker exec $N cat /proc/$(pidof_ctr kube-system coredns)/root/etc/resolv.conf
+**Command**
+
+```bash
+docker exec $N cat /proc/$(pidof_ctr kube-system coredns)/root/etc/resolv.conf
+```
+
+**Result**
+
+```text
 nameserver 192.168.107.1
 options ndots:0
+```
 
-$ docker exec $N iptables -t nat -S DOCKER_OUTPUT
+**Command**
+
+```bash
+docker exec $N iptables -t nat -S DOCKER_OUTPUT
+```
+
+**Result**
+
+```text
 -N DOCKER_OUTPUT
 -A DOCKER_OUTPUT -d 192.168.107.1/32 -p tcp -m tcp --dport 53 -j DNAT --to-destination 127.0.0.11:34781
 -A DOCKER_OUTPUT -d 192.168.107.1/32 -p udp -m udp --dport 53 -j DNAT --to-destination 127.0.0.11:33270
+```
 
-$ docker exec $N conntrack -L -p udp --dport 53 -s $PODIP 2>/dev/null | tail -1
+**Command**
+
+```bash
+docker exec $N conntrack -L -p udp --dport 53 -s $PODIP 2>/dev/null | tail -1
+```
+
+**Result**
+
+```text
 udp      17 29 src=10.42.0.204 dst=10.43.0.10 sport=59509 dport=53 src=10.42.0.113 dst=10.42.0.204 sport=53 dport=59509 mark=0 use=1
+```
 
-$ docker exec $N conntrack -L -p udp --dport 53 -d 192.168.107.1 2>/dev/null | tail -1
+**Command**
+
+```bash
+docker exec $N conntrack -L -p udp --dport 53 -d 192.168.107.1 2>/dev/null | tail -1
+```
+
+**Result**
+
+```text
 udp      17 29 src=10.42.0.113 dst=192.168.107.1 sport=44055 dport=53 src=127.0.0.11 dst=10.42.0.113 sport=33270 dport=44055 mark=0 use=1
+```
 
-$ docker exec $N grep ExtServers /etc/resolv.conf
+**Command**
+
+```bash
+docker exec $N grep ExtServers /etc/resolv.conf
+```
+
+**Result**
+
+```text
 # ExtServers: [host(0.250.250.200)]
 ```
 
@@ -217,9 +351,27 @@ Fourth, Docker's DNS server asks `0.250.250.200`, OrbStack's DNS server, which r
 
 ### 3. Inside the pod: the redirect and ztunnel's second connection
 
-```console
-$ PID=$(pidof_ctr course-outbound curl)
-$ docker exec $N nsenter -t $PID -n iptables -t nat -S ISTIO_OUTPUT
+**Command**
+
+```bash
+PID=$(pidof_ctr course-outbound curl)
+```
+
+**Result**
+
+```text
+No output.
+```
+
+**Command**
+
+```bash
+docker exec $N nsenter -t $PID -n iptables -t nat -S ISTIO_OUTPUT
+```
+
+**Result**
+
+```text
 -N ISTIO_OUTPUT
 -A ISTIO_OUTPUT -d 169.254.7.127/32 -p tcp -m tcp -j ACCEPT
 -A ISTIO_OUTPUT ! -o lo -p udp -m mark ! --mark 0x539/0xfff -m udp --dport 53 -j REDIRECT --to-ports 15053
@@ -227,15 +379,66 @@ $ docker exec $N nsenter -t $PID -n iptables -t nat -S ISTIO_OUTPUT
 -A ISTIO_OUTPUT -p tcp -m mark --mark 0x111/0xfff -j ACCEPT
 -A ISTIO_OUTPUT ! -d 127.0.0.1/32 -o lo -j ACCEPT
 -A ISTIO_OUTPUT ! -d 127.0.0.1/32 -p tcp -m mark ! --mark 0x539/0xfff -j REDIRECT --to-ports 15001
+```
 
-$ IP4=$(kubectl -n course-outbound exec deploy/client -- nslookup -type=a example.com | awk '/^Address: / {print $2}' | tail -1)
-$ hold() { sleep 20 | kubectl -n course-outbound exec -i deploy/client -- curl -s telnet://$IP4:443 >/dev/null 2>&1 & }
-$ hold; sleep 4
-$ docker exec $N nsenter -t $PID -n conntrack -L -p tcp --dport 443 2>/dev/null | grep ESTABLISHED
+**Command**
+
+```bash
+IP4=$(kubectl -n course-outbound exec deploy/client -- nslookup -type=a example.com | awk '/^Address: / {print $2}' | tail -1)
+```
+
+**Result**
+
+```text
+No output.
+```
+
+**Command**
+
+```bash
+hold() { sleep 20 | kubectl -n course-outbound exec -i deploy/client -- curl -s telnet://$IP4:443 >/dev/null 2>&1 & }
+```
+
+**Result**
+
+```text
+No output.
+```
+
+**Command**
+
+```bash
+hold; sleep 4
+```
+
+**Result**
+
+```text
+No output.
+```
+
+**Command**
+
+```bash
+docker exec $N nsenter -t $PID -n conntrack -L -p tcp --dport 443 2>/dev/null | grep ESTABLISHED
+```
+
+**Result**
+
+```text
 tcp      6 431996 ESTABLISHED src=10.42.0.204 dst=172.66.147.243 sport=52940 dport=443 src=127.0.0.1 dst=10.42.0.204 sport=15001 dport=52940 [ASSURED] mark=273 use=1
 tcp      6 431996 ESTABLISHED src=10.42.0.204 dst=172.66.147.243 sport=52946 dport=443 src=172.66.147.243 dst=10.42.0.204 sport=443 dport=52946 [ASSURED] mark=0 use=1
+```
 
-$ kubectl -n istio-system logs ds/ztunnel --since=1m | grep course-outbound | grep "dst.addr=$IP4" | tail -1
+**Command**
+
+```bash
+kubectl -n istio-system logs ds/ztunnel --since=1m | grep course-outbound | grep "dst.addr=$IP4" | tail -1
+```
+
+**Result**
+
+```text
 2026-11-20T22:50:15.731004Z	info	access	connection complete	src.addr=10.42.0.204:52940 src.workload="client-79578b497d-jmm4q" src.namespace="course-outbound" dst.addr=172.66.147.243:443 direction="outbound" bytes_sent=0 bytes_recv=0 duration="19817ms"
 ```
 
@@ -252,17 +455,53 @@ ztunnel's log line names curl's port, `src.addr=10.42.0.204:52940`, and the dest
 
 ### 4. The veth pair, the bridge and the node's routes
 
-```console
-$ kubectl -n course-outbound exec deploy/client -- ip route
+**Command**
+
+```bash
+kubectl -n course-outbound exec deploy/client -- ip route
+```
+
+**Result**
+
+```text
 default via 10.42.0.1 dev eth0
 10.42.0.0/24 dev eth0 scope link  src 10.42.0.204
 10.42.0.0/16 via 10.42.0.1 dev eth0
+```
 
-$ IDX=$(kubectl -n course-outbound exec deploy/client -- cat /sys/class/net/eth0/iflink)
-$ docker exec $N ip -o link show | grep "^$IDX:" | cut -d' ' -f1-9
+**Command**
+
+```bash
+IDX=$(kubectl -n course-outbound exec deploy/client -- cat /sys/class/net/eth0/iflink)
+```
+
+**Result**
+
+```text
+No output.
+```
+
+**Command**
+
+```bash
+docker exec $N ip -o link show | grep "^$IDX:" | cut -d' ' -f1-9
+```
+
+**Result**
+
+```text
 108: veth7e313e2f@if3: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1450 qdisc noqueue master cni0
+```
 
-$ docker exec $N ip route
+**Command**
+
+```bash
+docker exec $N ip route
+```
+
+**Result**
+
+```text
 default via 192.168.107.1 dev eth0
 10.42.0.0/24 dev cni0 proto kernel scope link src 10.42.0.1
 192.168.107.0/24 dev eth0 proto kernel scope link src 192.168.107.2
@@ -278,22 +517,47 @@ The pod's MTU is 1450 and the node's `eth0` uses 1500, because flannel leaves ro
 
 ### 5. The node's NAT: who masquerades
 
-```console
-$ docker exec $N iptables -t nat -S POSTROUTING
+**Command**
+
+```bash
+docker exec $N iptables -t nat -S POSTROUTING
+```
+
+**Result**
+
+```text
 -P POSTROUTING ACCEPT
 -A POSTROUTING -m comment --comment "CNI portfwd requiring masquerade" -j CNI-HOSTPORT-MASQ
 -A POSTROUTING -m comment --comment "kubernetes postrouting rules" -j KUBE-POSTROUTING
 -A POSTROUTING -d 192.168.107.1/32 -j DOCKER_POSTROUTING
 -A POSTROUTING -m comment --comment "flanneld masq" -j FLANNEL-POSTRTG
 -A POSTROUTING -j ISTIO_POSTRT
+```
 
-$ docker exec $N iptables -t nat -S KUBE-POSTROUTING
+**Command**
+
+```bash
+docker exec $N iptables -t nat -S KUBE-POSTROUTING
+```
+
+**Result**
+
+```text
 -N KUBE-POSTROUTING
 -A KUBE-POSTROUTING -m mark ! --mark 0x4000/0x4000 -j RETURN
 -A KUBE-POSTROUTING -j MARK --set-xmark 0x4000/0x0
 -A KUBE-POSTROUTING -m comment --comment "kubernetes service traffic requiring SNAT" -j MASQUERADE --random-fully
+```
 
-$ docker exec $N iptables -t nat -S FLANNEL-POSTRTG
+**Command**
+
+```bash
+docker exec $N iptables -t nat -S FLANNEL-POSTRTG
+```
+
+**Result**
+
+```text
 -N FLANNEL-POSTRTG
 -A FLANNEL-POSTRTG -m mark --mark 0x4000/0x4000 -m comment --comment "flanneld masq" -j RETURN
 -A FLANNEL-POSTRTG -s 10.42.0.0/24 -d 10.42.0.0/16 -m comment --comment "flanneld masq" -j RETURN
@@ -301,15 +565,53 @@ $ docker exec $N iptables -t nat -S FLANNEL-POSTRTG
 -A FLANNEL-POSTRTG ! -s 10.42.0.0/16 -d 10.42.0.0/24 -m comment --comment "flanneld masq" -j RETURN
 -A FLANNEL-POSTRTG -s 10.42.0.0/16 ! -d 224.0.0.0/4 -m comment --comment "flanneld masq" -j MASQUERADE --random-fully
 -A FLANNEL-POSTRTG ! -s 10.42.0.0/16 -d 10.42.0.0/16 -m comment --comment "flanneld masq" -j MASQUERADE --random-fully
+```
 
-$ docker exec $N iptables -t nat -L FLANNEL-POSTRTG -v -n -x | grep '!224.0.0.0/4'
+**Command**
+
+```bash
+docker exec $N iptables -t nat -L FLANNEL-POSTRTG -v -n -x | grep '!224.0.0.0/4'
+```
+
+**Result**
+
+```text
      269    16140 MASQUERADE  0    --  *      *       10.42.0.0/16        !224.0.0.0/4          /* flanneld masq */ random-fully
-$ kubectl -n course-outbound exec deploy/client -- curl -4 -s -o /dev/null -w "%{http_code}\n" https://example.com
-200
-$ docker exec $N iptables -t nat -L FLANNEL-POSTRTG -v -n -x | grep '!224.0.0.0/4'
-     270    16200 MASQUERADE  0    --  *      *       10.42.0.0/16        !224.0.0.0/4          /* flanneld masq */ random-fully
+```
 
-$ docker exec $N conntrack -L -p tcp --dport 443 -s $PODIP 2>/dev/null | tail -1
+**Command**
+
+```bash
+kubectl -n course-outbound exec deploy/client -- curl -4 -s -o /dev/null -w "%{http_code}\n" https://example.com
+```
+
+**Result**
+
+```text
+200
+```
+
+**Command**
+
+```bash
+docker exec $N iptables -t nat -L FLANNEL-POSTRTG -v -n -x | grep '!224.0.0.0/4'
+```
+
+**Result**
+
+```text
+     270    16200 MASQUERADE  0    --  *      *       10.42.0.0/16        !224.0.0.0/4          /* flanneld masq */ random-fully
+```
+
+**Command**
+
+```bash
+docker exec $N conntrack -L -p tcp --dport 443 -s $PODIP 2>/dev/null | tail -1
+```
+
+**Result**
+
+```text
 tcp      6 9 CLOSE src=10.42.0.204 dst=172.66.147.243 sport=45730 dport=443 src=172.66.147.243 dst=192.168.107.2 sport=443 dport=12893 [ASSURED] mark=0 use=1
 ```
 
@@ -327,10 +629,28 @@ The conntrack line shows the rewrite in both directions. The original half, `src
 
 The node image has no `tcpdump`, and installing tools on a node is a bad habit, so you run a throwaway debug container that shares the node container's network namespace instead. It sees every interface the node sees, and disappears when it ends.
 
-```console
-$ docker run --rm --net container:$N --cap-add NET_ADMIN --cap-add NET_RAW alpine:3.20 \
+**Command**
+
+```bash
+docker run --rm --net container:$N --cap-add NET_ADMIN --cap-add NET_RAW alpine:3.20 \
     sh -c "apk add -q tcpdump && tcpdump -tnni any -c 6 'host $IP4 and tcp[tcpflags] & tcp-syn != 0' 2>/dev/null | cut -d, -f1" &
-$ sleep 8; kubectl -n course-outbound exec deploy/client -- curl -4 -s -o /dev/null --resolve example.com:443:$IP4 https://example.com; wait
+```
+
+**Result**
+
+```text
+No output.
+```
+
+**Command**
+
+```bash
+sleep 8; kubectl -n course-outbound exec deploy/client -- curl -4 -s -o /dev/null --resolve example.com:443:$IP4 https://example.com; wait
+```
+
+**Result**
+
+```text
 veth7e313e2f P   IP 10.42.0.204.39264 > 172.66.147.243.443: Flags [S]
 cni0  In  IP 10.42.0.204.39264 > 172.66.147.243.443: Flags [S]
 eth0  Out IP 192.168.107.2.21360 > 172.66.147.243.443: Flags [S]
@@ -354,23 +674,79 @@ That reversal, visible within a few microseconds in the capture, is the whole re
 
 The node is a container, so its `eth0` connects to a Linux bridge in the VM where Docker runs. A container with `--net host` joins that VM's own network namespace, which is how you look at the next layer.
 
-```console
-$ BR=br-$(docker network inspect k3d-k8s-lab -f '{{.Id}}' | cut -c1-12)
-$ docker run --rm --net host alpine:3.20 ip -4 -o addr show | grep -E " eth0 | $BR " | awk '{print $2, $4}'
+**Command**
+
+```bash
+BR=br-$(docker network inspect k3d-k8s-lab -f '{{.Id}}' | cut -c1-12)
+```
+
+**Result**
+
+```text
+No output.
+```
+
+**Command**
+
+```bash
+docker run --rm --net host alpine:3.20 ip -4 -o addr show | grep -E " eth0 | $BR " | awk '{print $2, $4}'
+```
+
+**Result**
+
+```text
 eth0 192.168.139.2/24
 br-3daa69f8963f 192.168.107.1/24
+```
 
-$ docker run --rm --net host alpine:3.20 ip route | grep -E "^default|$BR"
+**Command**
+
+```bash
+docker run --rm --net host alpine:3.20 ip route | grep -E "^default|$BR"
+```
+
+**Result**
+
+```text
 default via 192.168.139.1 dev eth0
 192.168.107.0/24 dev br-3daa69f8963f scope link  src 192.168.107.1
+```
 
-$ docker run --rm --net host --cap-add NET_ADMIN alpine:3.20 sh -c 'apk add -q iptables && iptables -t nat -L POSTROUTING -v -n' | grep -E "pkts|192.168.107"
+**Command**
+
+```bash
+docker run --rm --net host --cap-add NET_ADMIN alpine:3.20 sh -c 'apk add -q iptables && iptables -t nat -L POSTROUTING -v -n' | grep -E "pkts|192.168.107"
+```
+
+**Result**
+
+```text
  pkts bytes target     prot opt in     out     source               destination
  1855  111K MASQUERADE  0    --  *      !br-3daa69f8963f  192.168.107.0/24     0.0.0.0/0
+```
 
-$ docker run --rm --net host --cap-add NET_ADMIN --cap-add NET_RAW alpine:3.20 \
+**Command**
+
+```bash
+docker run --rm --net host --cap-add NET_ADMIN --cap-add NET_RAW alpine:3.20 \
     sh -c "apk add -q tcpdump && tcpdump -tnni any -c 6 'host $IP4 and tcp[tcpflags] & tcp-syn != 0' 2>/dev/null | cut -d, -f1" &
-$ sleep 8; kubectl -n course-outbound exec deploy/client -- curl -4 -s -o /dev/null --resolve example.com:443:$IP4 https://example.com; wait
+```
+
+**Result**
+
+```text
+No output.
+```
+
+**Command**
+
+```bash
+sleep 8; kubectl -n course-outbound exec deploy/client -- curl -4 -s -o /dev/null --resolve example.com:443:$IP4 https://example.com; wait
+```
+
+**Result**
+
+```text
 veth22ae743 P   IP 192.168.107.2.7921 > 172.66.147.243.443: Flags [S]
 br-3daa69f8963f In  IP 192.168.107.2.7921 > 172.66.147.243.443: Flags [S]
 eth0  Out IP 192.168.139.2.7921 > 172.66.147.243.443: Flags [S]
@@ -392,17 +768,53 @@ Unlike flannel's rule, Docker's has no `--random-fully`, so the port `7921` surv
 
 The toolbox is a container, so it sees none of your Mac's own connections. Run `hold` in the toolbox as before, then run `lsof` and `route` in a second terminal on your Mac, outside `./lab.sh shell`, after you copy the value of `IP4` there with `IP4=<the address that echo $IP4 prints in the toolbox>`.
 
-```console
-$ hold; sleep 4
-$ lsof -nP -iTCP@$IP4:443 -sTCP:ESTABLISHED | awk '{print $1, $9, $10}'
+**Command**
+
+```bash
+hold; sleep 4
+```
+
+**Result**
+
+```text
+No output.
+```
+
+**Command**
+
+```bash
+lsof -nP -iTCP@$IP4:443 -sTCP:ESTABLISHED | awk '{print $1, $9, $10}'
+```
+
+**Result**
+
+```text
 COMMAND NAME
 OrbStack 192.168.1.132:56087->172.66.147.243:443 (ESTABLISHED)
+```
 
-$ route -n get default | grep -E "gateway|interface"
+**Command**
+
+```bash
+route -n get default | grep -E "gateway|interface"
+```
+
+**Result**
+
+```text
     gateway: 192.168.1.1
   interface: en0
+```
 
-$ kubectl -n course-outbound exec deploy/client -- curl -s https://httpbin.org/ip | sed -E 's/[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+/<your public IP>/'
+**Command**
+
+```bash
+kubectl -n course-outbound exec deploy/client -- curl -s https://httpbin.org/ip | sed -E 's/[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+/<your public IP>/'
+```
+
+**Result**
+
+```json
 {
   "origin": "<your public IP>"
 }
@@ -418,30 +830,93 @@ From there the packet leaves through `en0`, your Wi-Fi or Ethernet interface, to
 
 Now give the mesh a name for one outside host and see what moves. The manifest creates a waypoint for the namespace, a ServiceEntry for `httpbin.org` that points at it, and the DestinationRule that makes the waypoint open TLS, as in module 3.11.
 
-```console
-$ kubectl apply -f platform-engineering/manifests/3.16-egress-waypoint.yaml
+**Command**
+
+```bash
+kubectl apply -f platform-engineering/manifests/3.16-egress-waypoint.yaml
+```
+
+**Result**
+
+```text
 gateway.gateway.networking.k8s.io/waypoint created
 serviceentry.networking.istio.io/httpbin-org created
 destinationrule.networking.istio.io/httpbin-org-tls created
+```
 
-$ kubectl -n course-outbound rollout status deploy/waypoint
+**Command**
+
+```bash
+kubectl -n course-outbound rollout status deploy/waypoint
+```
+
+**Result**
+
+```text
 deployment "waypoint" successfully rolled out
+```
 
-$ kubectl -n course-outbound exec deploy/client -- nslookup -type=a httpbin.org | tail -2
+**Command**
+
+```bash
+kubectl -n course-outbound exec deploy/client -- nslookup -type=a httpbin.org | tail -2
+```
+
+**Result**
+
+```text
 Address: 240.240.0.2
+```
 
-$ kubectl -n course-outbound exec deploy/client -- curl -s http://httpbin.org/get | grep '"url"'
+**Command**
+
+```bash
+kubectl -n course-outbound exec deploy/client -- curl -s http://httpbin.org/get | grep '"url"'
+```
+
+**Result**
+
+```text
   "url": "https://httpbin.org/get"
+```
 
-$ kubectl -n istio-system logs ds/ztunnel --since=1m | grep course-outbound | grep httpbin | tail -1 \
+**Command**
+
+```bash
+kubectl -n istio-system logs ds/ztunnel --since=1m | grep course-outbound | grep httpbin | tail -1 \
   | grep -oE '(src.addr|dst.addr|dst.hbone_addr|dst.workload)=[^ ]+'
+```
+
+**Result**
+
+```text
 src.addr=10.42.0.204:56888
 dst.addr=10.42.0.205:15008
 dst.hbone_addr=240.240.0.2:80
 dst.workload="waypoint-68fbbcd65d-b5kmh"
+```
 
-$ WP=$(kubectl -n course-outbound get pod -l gateway.networking.k8s.io/gateway-name=waypoint -o jsonpath='{.items[0].status.podIP}')
-$ docker exec $N conntrack -L -p tcp --dport 443 -s $WP 2>/dev/null
+**Command**
+
+```bash
+WP=$(kubectl -n course-outbound get pod -l gateway.networking.k8s.io/gateway-name=waypoint -o jsonpath='{.items[0].status.podIP}')
+```
+
+**Result**
+
+```text
+No output.
+```
+
+**Command**
+
+```bash
+docker exec $N conntrack -L -p tcp --dport 443 -s $WP 2>/dev/null
+```
+
+**Result**
+
+```text
 tcp      6 86397 ESTABLISHED src=10.42.0.205 dst=44.209.237.184 sport=48416 dport=443 src=44.209.237.184 dst=192.168.107.2 sport=443 dport=40185 [ASSURED] mark=0 use=1
 ```
 
@@ -485,8 +960,15 @@ This is also why a NAT layer that restarts or forgets its table breaks every ope
 
 ## Clean up
 
-```console
-$ ./platform-engineering/reset.sh
+**Command**
+
+```bash
+./platform-engineering/reset.sh
+```
+
+**Result**
+
+```text
 Removing course rules from the shop namespace
 Applying the baseline Istio config from manifests/istio
 Turning off the backend experiment settings

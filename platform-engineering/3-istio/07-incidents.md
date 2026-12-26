@@ -22,15 +22,29 @@ Work from symptoms to cause, and from the outside in:
 
 Keep traffic flowing during each incident so the graphs have data:
 
-```console
-$ ./platform-engineering/load.sh 600 /api/orders 5
+**Command**
+
+```bash
+./platform-engineering/load.sh 600 /api/orders 5
+```
+
+**Result**
+
+```text
 Sending about 5 requests per second to http://localhost:8080/api/orders for 600s. Press Ctrl-C to stop.
 ```
 
 Turn on the waypoint's access log once, because it helps in every incident:
 
-```console
-$ kubectl apply -f platform-engineering/manifests/3.6-waypoint-access-logs.yaml
+**Command**
+
+```bash
+kubectl apply -f platform-engineering/manifests/3.6-waypoint-access-logs.yaml
+```
+
+**Result**
+
+```text
 telemetry.telemetry.istio.io/waypoint-access-logs created
 ```
 
@@ -71,8 +85,15 @@ One case leaves almost no trace at all. When ztunnel refuses a connection at L4 
 
 ## Incident 1: "Every page says access denied"
 
-```console
-$ ./platform-engineering/incident.sh 1
+**Command**
+
+```bash
+./platform-engineering/incident.sh 1
+```
+
+**Result**
+
+```text
 Incident 1 is active. Users are complaining. Open http://localhost:8080 and investigate.
 Repair the lab with: ./platform-engineering/incident.sh stop
 ```
@@ -96,11 +117,27 @@ Repair the lab with: ./platform-engineering/incident.sh stop
 - The access log shows `403 - rbac_access_denied_matched_policy[none]`, which means no ALLOW rule matched.
 - The cause is a typo: `backend-allow-frontend` now names `cluster.local/ns/shop/sa/front-end`, while the real service account is `frontend`, without a hyphen. One wrong character in a principal locks out the only real caller.
 
-```console
-$ kubectl -n shop get authorizationpolicy backend-allow-frontend -o jsonpath='{.spec.rules[0].from[0].source.principals}'
-["cluster.local/ns/shop/sa/front-end"]
+**Command**
 
-$ kubectl -n shop get pod -l app=frontend -o jsonpath='{.items[0].spec.serviceAccountName}'
+```bash
+kubectl -n shop get authorizationpolicy backend-allow-frontend -o jsonpath='{.spec.rules[0].from[0].source.principals}'
+```
+
+**Result**
+
+```json
+["cluster.local/ns/shop/sa/front-end"]
+```
+
+**Command**
+
+```bash
+kubectl -n shop get pod -l app=frontend -o jsonpath='{.items[0].spec.serviceAccountName}'
+```
+
+**Result**
+
+```text
 frontend
 ```
 
@@ -114,12 +151,28 @@ frontend
 
 ## Incident 2: "Slow pages fail, fast ones work"
 
-```console
-$ ./platform-engineering/incident.sh 2
+**Command**
+
+```bash
+./platform-engineering/incident.sh 2
+```
+
+**Result**
+
+```text
 Incident 2 is active. Users are complaining. Open http://localhost:8080 and investigate.
 Repair the lab with: ./platform-engineering/incident.sh stop
+```
 
-$ ./platform-engineering/load.sh 300 "/api/slow?ms=300" 12
+**Command**
+
+```bash
+./platform-engineering/load.sh 300 "/api/slow?ms=300" 12
+```
+
+**Result**
+
+```text
 Sending about 12 requests per second to http://localhost:8080/api/slow?ms=300 for 300s. Press Ctrl-C to stop.
 
 Status codes:
@@ -158,8 +211,15 @@ Backend versions:
 
 ## Incident 3: "No errors, but the shop got slow"
 
-```console
-$ ./platform-engineering/incident.sh 3
+**Command**
+
+```bash
+./platform-engineering/incident.sh 3
+```
+
+**Result**
+
+```text
 Incident 3 is active. Users are complaining. Open http://localhost:8080 and investigate.
 Repair the lab with: ./platform-engineering/incident.sh stop
 ```
@@ -183,11 +243,27 @@ Repair the lab with: ./platform-engineering/incident.sh stop
   - `backend-route` now sends 70% of traffic to v2. The baseline is 0%.
   - v2 runs with `EXTRA_LATENCY_MS=700`.
 
-```console
-$ kubectl -n shop get httproute backend-route -o jsonpath='{.spec.rules[0].backendRefs[*].weight}{"\n"}'
-30 70
+**Command**
 
-$ kubectl -n shop get deploy backend-v2 -o jsonpath='{.spec.template.spec.containers[0].env[?(@.name=="EXTRA_LATENCY_MS")].value}{"\n"}'
+```bash
+kubectl -n shop get httproute backend-route -o jsonpath='{.spec.rules[0].backendRefs[*].weight}{"\n"}'
+```
+
+**Result**
+
+```text
+30 70
+```
+
+**Command**
+
+```bash
+kubectl -n shop get deploy backend-v2 -o jsonpath='{.spec.template.spec.containers[0].env[?(@.name=="EXTRA_LATENCY_MS")].value}{"\n"}'
+```
+
+**Result**
+
+```text
 700
 ```
 
@@ -203,8 +279,15 @@ $ kubectl -n shop get deploy backend-v2 -o jsonpath='{.spec.template.spec.contai
 
 ## Incident 4: "Bad gateway"
 
-```console
-$ ./platform-engineering/incident.sh 4
+**Command**
+
+```bash
+./platform-engineering/incident.sh 4
+```
+
+**Result**
+
+```text
 Incident 4 is active. Users are complaining. Open http://localhost:8080 and investigate.
 Repair the lab with: ./platform-engineering/incident.sh stop
 ```
@@ -243,15 +326,31 @@ Repair the lab with: ./platform-engineering/incident.sh stop
 
 ## After all four
 
-```console
-$ ./platform-engineering/incident.sh stop
+**Command**
+
+```bash
+./platform-engineering/incident.sh stop
+```
+
+**Result**
+
+```text
 Removing course rules from the shop namespace
 Applying the baseline Istio config from manifests/istio
 Turning off the backend experiment settings
 Asking ArgoCD to sync istio-config from Git
 Done. Baseline: 100% of backend traffic to v1, no faults, no extra rules.
+```
 
-$ ./platform-engineering/verify.sh 3.7
+**Command**
+
+```bash
+./platform-engineering/verify.sh 3.7
+```
+
+**Result**
+
+```text
 Restoring the baseline before the checks
 
 == Module 3.7: incidents

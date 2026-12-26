@@ -202,7 +202,11 @@ PID=$(docker inspect -f '{{.State.Pid}}' course-web)
 
 **Result**
 
-No terminal output. This saves the host PID in `$PID`.
+```text
+No terminal output.
+```
+
+This saves the host PID in `$PID`.
 
 **Command**
 
@@ -307,7 +311,11 @@ docker exec course-web sh -c 'echo "hello from a container" > /usr/share/nginx/h
 
 **Result**
 
-No terminal output. The command writes `hello.txt` into the container.
+```text
+No terminal output.
+```
+
+The command writes `hello.txt` into the container.
 
 **Command**
 
@@ -650,7 +658,11 @@ docker cp course-task-mystery:/var/lib/report/1795275312/result.txt platform-eng
 
 **Result**
 
-No terminal output. The file is copied to the requested path.
+```text
+No terminal output.
+```
+
+The file is copied to the requested path.
 
 **Command**
 

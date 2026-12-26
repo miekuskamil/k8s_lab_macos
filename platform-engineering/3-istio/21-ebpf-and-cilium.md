@@ -136,11 +136,27 @@ These commands use `docker exec` into the k3d node container, which is safe and 
 
 **1. kube-proxy's iptables rules.** In your lab, kube-proxy implements Services with iptables, which Cilium would replace with a BPF map.
 
-```console
-$ docker exec k3d-k8s-lab-server-0 sh -c 'iptables-save | grep -c "^-A KUBE-SVC"'
-89
+**Command**
 
-$ docker exec k3d-k8s-lab-server-0 sh -c 'iptables-save | grep "^-A KUBE-SVC" | head -3'
+```bash
+docker exec k3d-k8s-lab-server-0 sh -c 'iptables-save | grep -c "^-A KUBE-SVC"'
+```
+
+**Result**
+
+```text
+89
+```
+
+**Command**
+
+```bash
+docker exec k3d-k8s-lab-server-0 sh -c 'iptables-save | grep "^-A KUBE-SVC" | head -3'
+```
+
+**Result**
+
+```text
 -A KUBE-SVC-25JPQJRBQQAODVM3 ! -s 10.42.0.0/16 -d 10.43.62.182/32 -p tcp -m comment --comment "shop-ingress/shop-gateway-istio:status-port cluster IP" -m tcp --dport 15021 -j KUBE-MARK-MASQ
 -A KUBE-SVC-25JPQJRBQQAODVM3 -m comment --comment "shop-ingress/shop-gateway-istio:status-port -> 10.42.0.172:15021" -j KUBE-SEP-UJEXWIBNEWKBROAO
 -A KUBE-SVC-6HUQW3D3MMFEZMIW ! -s 10.42.0.0/16 -d 10.43.106.27/32 -p tcp -m comment --comment "shop/waypoint:mesh cluster IP" -m tcp --dport 15008 -j KUBE-MARK-MASQ
@@ -150,8 +166,15 @@ You should see several dozen rules, 77 when this module was written and 89 in a 
 
 **2. No eBPF file system.** Cilium keeps its maps alive across agent restarts by saving them in a special `bpf` file system at `/sys/fs/bpf`, and your node has none mounted:
 
-```console
-$ docker exec k3d-k8s-lab-server-0 sh -c 'mount | grep " type bpf" || echo "no bpffs mounted"'
+**Command**
+
+```bash
+docker exec k3d-k8s-lab-server-0 sh -c 'mount | grep " type bpf" || echo "no bpffs mounted"'
+```
+
+**Result**
+
+```text
 no bpffs mounted
 ```
 
@@ -162,8 +185,15 @@ This is one reason you don't simply add Cilium to this lab, because two things w
 
 **3. The kernel is new enough.** Cilium needs a recent kernel. Check yours:
 
-```console
-$ kubectl get nodes -o jsonpath='{.items[0].status.nodeInfo.kernelVersion}{"\n"}'
+**Command**
+
+```bash
+kubectl get nodes -o jsonpath='{.items[0].status.nodeInfo.kernelVersion}{"\n"}'
+```
+
+**Result**
+
+```text
 7.2.12-orbstack-00394-gbecdd6130068
 ```
 
@@ -171,15 +201,31 @@ OrbStack ships a 7.x kernel, far above Cilium's minimum, so the cluster setup bl
 
 **4. What the ambient L4 layer costs.** Compare with the sidecar numbers from module 3.9:
 
-```console
-$ kubectl top pods -n istio-system
+**Command**
+
+```bash
+kubectl top pods -n istio-system
+```
+
+**Result**
+
+```text
 NAME                     CPU(cores)   MEMORY(bytes)
 istio-cni-node-m5l9p     1m           21Mi
 istiod-5c5bf76f-gtmzl    2m           63Mi
 kiali-67954d6c48-sr4qq   6m           35Mi
 ztunnel-htqw5            5m           20Mi
+```
 
-$ kubectl top pods -n shop | grep waypoint
+**Command**
+
+```bash
+kubectl top pods -n shop | grep waypoint
+```
+
+**Result**
+
+```text
 waypoint-b9b76876f-8wrwf      2m           31Mi
 ```
 

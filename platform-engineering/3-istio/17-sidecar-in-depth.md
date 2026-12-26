@@ -105,9 +105,16 @@ Ambient mode attacks the same problem from another side, because ztunnel holds o
 
 ### 1. Look at the four webhooks
 
-```console
-$ kubectl get mutatingwebhookconfiguration istio-sidecar-injector \
+**Command**
+
+```bash
+kubectl get mutatingwebhookconfiguration istio-sidecar-injector \
   -o jsonpath='{range .webhooks[*]}{.name}{"\n  ns:  "}{.namespaceSelector.matchExpressions}{"\n  pod: "}{.objectSelector.matchExpressions}{"\n"}{end}'
+```
+
+**Result**
+
+```text
 rev.namespace.sidecar-injector.istio.io
   ns:  [{"key":"istio.io/rev","operator":"In","values":["default"]},{"key":"istio-injection","operator":"DoesNotExist"}]
   pod: [{"key":"sidecar.istio.io/inject","operator":"NotIn","values":["false"]}]
@@ -126,27 +133,70 @@ object.sidecar-injector.istio.io
 
 ### 2. Label a namespace, then restart its pods
 
-```console
-$ kubectl apply -f platform-engineering/manifests/3.17-apps.yaml
+**Command**
+
+```bash
+kubectl apply -f platform-engineering/manifests/3.17-apps.yaml
+```
+
+**Result**
+
+```text
 namespace/course-proxy created
 serviceaccount/httpbin created
 serviceaccount/client created
 deployment.apps/httpbin created
 service/httpbin created
 deployment.apps/client created
+```
 
-$ kubectl -n course-proxy rollout status deploy/client
+**Command**
+
+```bash
+kubectl -n course-proxy rollout status deploy/client
+```
+
+**Result**
+
+```text
 deployment "client" successfully rolled out
+```
 
-$ kubectl label namespace course-proxy istio-injection=enabled
+**Command**
+
+```bash
+kubectl label namespace course-proxy istio-injection=enabled
+```
+
+**Result**
+
+```text
 namespace/course-proxy labeled
+```
 
-$ kubectl -n course-proxy get pods
+**Command**
+
+```bash
+kubectl -n course-proxy get pods
+```
+
+**Result**
+
+```text
 NAME                      READY   STATUS    RESTARTS   AGE
 client-57854fb759-7wzht   1/1     Running   0          17s
 httpbin-fb884c77d-tq667   1/1     Running   0          17s
+```
 
-$ istioctl x check-inject -n course-proxy deploy/httpbin
+**Command**
+
+```bash
+istioctl x check-inject -n course-proxy deploy/httpbin
+```
+
+**Result**
+
+```text
 WEBHOOK                 REVISION  INJECTED      REASON
 istio-sidecar-injector  default   ✔             Namespace label istio-injection=enabled matches
 ```
@@ -155,20 +205,54 @@ istio-sidecar-injector  default   ✔             Namespace label istio-injectio
 
 The label affects only pods created from now on, so restart the Deployments:
 
-```console
-$ kubectl -n course-proxy rollout restart deploy
+**Command**
+
+```bash
+kubectl -n course-proxy rollout restart deploy
+```
+
+**Result**
+
+```text
 deployment.apps/client restarted
 deployment.apps/httpbin restarted
+```
 
-$ kubectl -n course-proxy rollout status deploy/client
+**Command**
+
+```bash
+kubectl -n course-proxy rollout status deploy/client
+```
+
+**Result**
+
+```text
 deployment "client" successfully rolled out
+```
 
-$ kubectl -n course-proxy get pods
+**Command**
+
+```bash
+kubectl -n course-proxy get pods
+```
+
+**Result**
+
+```text
 NAME                       READY   STATUS    RESTARTS   AGE
 client-5d5c9576c7-ngbkf    2/2     Running   0          23s
 httpbin-69c6848488-qqptt   2/2     Running   0          23s
+```
 
-$ kubectl -n course-proxy get pod -l app=client -o jsonpath='{.items[0].metadata.annotations.sidecar\.istio\.io/status}{"\n"}'
+**Command**
+
+```bash
+kubectl -n course-proxy get pod -l app=client -o jsonpath='{.items[0].metadata.annotations.sidecar\.istio\.io/status}{"\n"}'
+```
+
+**Result**
+
+```json
 {"initContainers":["istio-init"],"containers":["istio-proxy"],"volumes":["workload-socket","credential-socket","workload-certs","istio-envoy","istio-data","istio-podinfo","istio-token","istiod-ca-cert"],"imagePullSecrets":null,"revision":"default"}
 ```
 
@@ -178,45 +262,151 @@ $ kubectl -n course-proxy get pod -l app=client -o jsonpath='{.items[0].metadata
 
 Each pod below tests one row of the webhook table, so run them in order, because the namespace labels change in between:
 
-```console
-$ kubectl -n course-proxy run opt-out-label --image=curlimages/curl:8.11.1 \
+**Command**
+
+```bash
+kubectl -n course-proxy run opt-out-label --image=curlimages/curl:8.11.1 \
   --labels=sidecar.istio.io/inject=false --command -- sleep infinity
+```
+
+**Result**
+
+```text
 pod/opt-out-label created
+```
 
-$ kubectl -n course-proxy run opt-out-annotation --image=curlimages/curl:8.11.1 \
+**Command**
+
+```bash
+kubectl -n course-proxy run opt-out-annotation --image=curlimages/curl:8.11.1 \
   --annotations=sidecar.istio.io/inject=false --command -- sleep infinity
+```
+
+**Result**
+
+```text
 pod/opt-out-annotation created
+```
 
-$ kubectl label namespace course-proxy istio-injection-
+**Command**
+
+```bash
+kubectl label namespace course-proxy istio-injection-
+```
+
+**Result**
+
+```text
 namespace/course-proxy unlabeled
+```
 
-$ kubectl label namespace course-proxy istio.io/rev=default
+**Command**
+
+```bash
+kubectl label namespace course-proxy istio.io/rev=default
+```
+
+**Result**
+
+```text
 namespace/course-proxy labeled
+```
 
-$ kubectl -n course-proxy run by-revision --image=curlimages/curl:8.11.1 --command -- sleep infinity
+**Command**
+
+```bash
+kubectl -n course-proxy run by-revision --image=curlimages/curl:8.11.1 --command -- sleep infinity
+```
+
+**Result**
+
+```text
 pod/by-revision created
+```
 
-$ kubectl label namespace course-proxy istio-injection=disabled
+**Command**
+
+```bash
+kubectl label namespace course-proxy istio-injection=disabled
+```
+
+**Result**
+
+```text
 namespace/course-proxy labeled
+```
 
-$ kubectl -n course-proxy run disabled-wins --image=curlimages/curl:8.11.1 --command -- sleep infinity
+**Command**
+
+```bash
+kubectl -n course-proxy run disabled-wins --image=curlimages/curl:8.11.1 --command -- sleep infinity
+```
+
+**Result**
+
+```text
 pod/disabled-wins created
+```
 
-$ kubectl label namespace course-proxy istio.io/rev- istio-injection-
+**Command**
+
+```bash
+kubectl label namespace course-proxy istio.io/rev- istio-injection-
+```
+
+**Result**
+
+```text
 namespace/course-proxy unlabeled
+```
 
-$ kubectl -n course-proxy run no-label --image=curlimages/curl:8.11.1 --command -- sleep infinity
+**Command**
+
+```bash
+kubectl -n course-proxy run no-label --image=curlimages/curl:8.11.1 --command -- sleep infinity
+```
+
+**Result**
+
+```text
 pod/no-label created
+```
 
-$ kubectl -n course-proxy run opt-in --image=curlimages/curl:8.11.1 \
+**Command**
+
+```bash
+kubectl -n course-proxy run opt-in --image=curlimages/curl:8.11.1 \
   --labels=sidecar.istio.io/inject=true --command -- sleep infinity
+```
+
+**Result**
+
+```text
 pod/opt-in created
+```
 
-$ kubectl label namespace course-proxy istio-injection=enabled
+**Command**
+
+```bash
+kubectl label namespace course-proxy istio-injection=enabled
+```
+
+**Result**
+
+```text
 namespace/course-proxy labeled
+```
 
-$ kubectl -n course-proxy get pod opt-out-label opt-out-annotation by-revision disabled-wins no-label opt-in \
+**Command**
+
+```bash
+kubectl -n course-proxy get pod opt-out-label opt-out-annotation by-revision disabled-wins no-label opt-in \
   -o custom-columns='NAME:.metadata.name,CONTAINERS:.spec.containers[*].name'
+```
+
+**Result**
+
+```text
 NAME                 CONTAINERS
 opt-out-label        opt-out-label
 opt-out-annotation   opt-out-annotation
@@ -235,16 +425,41 @@ opt-in               opt-in,istio-proxy
 
 Now ask `check-inject` about the two opt-out pods:
 
-```console
-$ istioctl x check-inject -n course-proxy opt-out-label
+**Command**
+
+```bash
+istioctl x check-inject -n course-proxy opt-out-label
+```
+
+**Result**
+
+```text
 WEBHOOK                 REVISION  INJECTED      REASON
 istio-sidecar-injector  default   ✘             Pod has sidecar.istio.io/inject=false label, preventing injection
+```
 
-$ istioctl x check-inject -n course-proxy opt-out-annotation
+**Command**
+
+```bash
+istioctl x check-inject -n course-proxy opt-out-annotation
+```
+
+**Result**
+
+```text
 WEBHOOK                 REVISION  INJECTED      REASON
 istio-sidecar-injector  default   ✔             Namespace label istio-injection=enabled matches
+```
 
-$ kubectl -n course-proxy delete pod opt-out-label opt-out-annotation by-revision disabled-wins no-label opt-in --wait=false
+**Command**
+
+```bash
+kubectl -n course-proxy delete pod opt-out-label opt-out-annotation by-revision disabled-wins no-label opt-in --wait=false
+```
+
+**Result**
+
+```text
 pod "opt-out-label" deleted
 pod "opt-out-annotation" deleted
 pod "by-revision" deleted
@@ -257,20 +472,89 @@ pod "opt-in" deleted
 
 ### 4. Read the iptables rules inside the pod
 
-```console
-$ kubectl -n course-proxy get pod -l app=client -o jsonpath='{.items[0].spec.initContainers[0].args}{"\n"}'
-["istio-iptables","-p","15001","-z","15006","-u","1337","-m","REDIRECT","-i","*","-x","","-b","*","-d","15090,15021,15020","--log_output_level=default:info"]
+**Command**
 
-$ NODE=k3d-k8s-lab-server-0
-$ POD=$(kubectl -n course-proxy get pod -l app=client -o jsonpath='{.items[0].metadata.name}')
-$ CID=$(docker exec $NODE crictl ps --name curl --label io.kubernetes.pod.name=$POD -q)
-$ PID=$(docker exec $NODE crictl inspect --output go-template --template '{{.info.pid}}' $CID)
-$ docker exec $NODE nsenter -t $PID -n iptables-save -t nat | tail -2
+```bash
+kubectl -n course-proxy get pod -l app=client -o jsonpath='{.items[0].spec.initContainers[0].args}{"\n"}'
+```
+
+**Result**
+
+```json
+["istio-iptables","-p","15001","-z","15006","-u","1337","-m","REDIRECT","-i","*","-x","","-b","*","-d","15090,15021,15020","--log_output_level=default:info"]
+```
+
+**Command**
+
+```bash
+NODE=k3d-k8s-lab-server-0
+```
+
+**Result**
+
+```text
+No output.
+```
+
+**Command**
+
+```bash
+POD=$(kubectl -n course-proxy get pod -l app=client -o jsonpath='{.items[0].metadata.name}')
+```
+
+**Result**
+
+```text
+No output.
+```
+
+**Command**
+
+```bash
+CID=$(docker exec $NODE crictl ps --name curl --label io.kubernetes.pod.name=$POD -q)
+```
+
+**Result**
+
+```text
+No output.
+```
+
+**Command**
+
+```bash
+PID=$(docker exec $NODE crictl inspect --output go-template --template '{{.info.pid}}' $CID)
+```
+
+**Result**
+
+```text
+No output.
+```
+
+**Command**
+
+```bash
+docker exec $NODE nsenter -t $PID -n iptables-save -t nat | tail -2
+```
+
+**Result**
+
+```text
 # Warning: iptables-legacy tables present, use iptables-legacy-save to see them
 COMMIT
 # Completed on Sat Nov 14 23:23:18 2026
+```
 
-$ docker exec $NODE nsenter -t $PID -n iptables-legacy-save -t nat | grep -E '^-A'
+**Command**
+
+```bash
+docker exec $NODE nsenter -t $PID -n iptables-legacy-save -t nat | grep -E '^-A'
+```
+
+**Result**
+
+```text
 -A PREROUTING -p tcp -j ISTIO_INBOUND
 -A OUTPUT -p tcp -j ISTIO_OUTPUT
 -A ISTIO_INBOUND -p tcp -m tcp --dport 15008 -j RETURN
@@ -307,12 +591,28 @@ Read it in the diagram's order:
 
 Some traffic shouldn't pass through Envoy, such as a database driver with its own TLS, and the annotation `traffic.sidecar.istio.io/excludeOutboundPorts` tells `istio-init` to leave those ports alone. First check what httpbin sees today, then add the annotation:
 
-```console
-$ kubectl -n course-proxy exec deploy/client -c curl -- curl -s http://httpbin:8000/headers | grep -oE '"(X-Forwarded-Client-Cert|X-Envoy-Attempt-Count)"'
+**Command**
+
+```bash
+kubectl -n course-proxy exec deploy/client -c curl -- curl -s http://httpbin:8000/headers | grep -oE '"(X-Forwarded-Client-Cert|X-Envoy-Attempt-Count)"'
+```
+
+**Result**
+
+```text
 "X-Envoy-Attempt-Count"
 "X-Forwarded-Client-Cert"
+```
 
-$ cat platform-engineering/manifests/3.17-exclude-port.yaml
+**Command**
+
+```bash
+cat platform-engineering/manifests/3.17-exclude-port.yaml
+```
+
+**Result**
+
+```yaml
 # Module 3.17: a patch for the client Deployment. It tells istio-init to leave outgoing
 # connections to port 8000 alone, so they skip the client's own Envoy. Apply it with
 #   kubectl -n course-proxy patch deploy client --patch-file platform-engineering/manifests/3.17-exclude-port.yaml
@@ -321,17 +621,53 @@ spec:
     metadata:
       annotations:
         traffic.sidecar.istio.io/excludeOutboundPorts: "8000"
+```
 
-$ kubectl -n course-proxy patch deploy client --patch-file platform-engineering/manifests/3.17-exclude-port.yaml
+**Command**
+
+```bash
+kubectl -n course-proxy patch deploy client --patch-file platform-engineering/manifests/3.17-exclude-port.yaml
+```
+
+**Result**
+
+```text
 deployment.apps/client patched
+```
 
-$ kubectl -n course-proxy rollout status deploy/client
+**Command**
+
+```bash
+kubectl -n course-proxy rollout status deploy/client
+```
+
+**Result**
+
+```text
 deployment "client" successfully rolled out
+```
 
-$ kubectl -n course-proxy get pod -l app=client -o jsonpath='{.items[*].spec.initContainers[0].args}{"\n"}'
+**Command**
+
+```bash
+kubectl -n course-proxy get pod -l app=client -o jsonpath='{.items[*].spec.initContainers[0].args}{"\n"}'
+```
+
+**Result**
+
+```json
 ["istio-iptables","-p","15001","-z","15006","-u","1337","-m","REDIRECT","-i","*","-x","","-b","*","-d","15090,15021,15020","-o","8000","--log_output_level=default:info"]
+```
 
-$ kubectl -n course-proxy exec deploy/client -c curl -- curl -s http://httpbin:8000/headers | grep -oE '"(X-Forwarded-Client-Cert|X-Envoy-Attempt-Count|Traceparent)"'
+**Command**
+
+```bash
+kubectl -n course-proxy exec deploy/client -c curl -- curl -s http://httpbin:8000/headers | grep -oE '"(X-Forwarded-Client-Cert|X-Envoy-Attempt-Count|Traceparent)"'
+```
+
+**Result**
+
+```text
 "Traceparent"
 ```
 
@@ -341,11 +677,27 @@ The connection skipped the client's Envoy, so no mTLS and no client identity rea
 
 Undo the patch:
 
-```console
-$ kubectl -n course-proxy rollout undo deploy/client
-deployment.apps/client rolled back
+**Command**
 
-$ kubectl -n course-proxy rollout status deploy/client
+```bash
+kubectl -n course-proxy rollout undo deploy/client
+```
+
+**Result**
+
+```text
+deployment.apps/client rolled back
+```
+
+**Command**
+
+```bash
+kubectl -n course-proxy rollout status deploy/client
+```
+
+**Result**
+
+```text
 Waiting for deployment "client" rollout to finish: 1 old replicas are pending termination...
 Waiting for deployment "client" rollout to finish: 1 old replicas are pending termination...
 deployment "client" successfully rolled out
@@ -355,17 +707,42 @@ deployment "client" successfully rolled out
 
 Wait until `kubectl -n course-proxy get pods` shows one client pod, then count what the client's Envoy holds:
 
-```console
-$ for t in cluster listener route endpoint; do printf "%-9s" $t; istioctl proxy-config $t deploy/client -n course-proxy | tail -n +2 | wc -l; done
+**Command**
+
+```bash
+for t in cluster listener route endpoint; do printf "%-9s" $t; istioctl proxy-config $t deploy/client -n course-proxy | tail -n +2 | wc -l; done
+```
+
+**Result**
+
+```text
 cluster        61
 listener       75
 route          45
 endpoint       51
+```
 
-$ kubectl -n course-proxy exec deploy/client -c istio-proxy -- pilot-agent request GET config_dump | wc -c
+**Command**
+
+```bash
+kubectl -n course-proxy exec deploy/client -c istio-proxy -- pilot-agent request GET config_dump | wc -c
+```
+
+**Result**
+
+```text
   718023
+```
 
-$ kubectl -n course-proxy exec deploy/client -c istio-proxy -- pilot-agent request GET memory | grep allocated
+**Command**
+
+```bash
+kubectl -n course-proxy exec deploy/client -c istio-proxy -- pilot-agent request GET memory | grep allocated
+```
+
+**Result**
+
+```text
  "allocated": "11477520",
 ```
 
@@ -373,8 +750,15 @@ $ kubectl -n course-proxy exec deploy/client -c istio-proxy -- pilot-agent reque
 
 **What you should see.** The counts above, from this run: 61 clusters and 718 KB of config for a client that calls one Service, while an earlier run counted 62 clusters and 725 KB. Now apply the Sidecar resource and count again:
 
-```console
-$ cat platform-engineering/manifests/3.17-sidecar-scope.yaml
+**Command**
+
+```bash
+cat platform-engineering/manifests/3.17-sidecar-scope.yaml
+```
+
+**Result**
+
+```yaml
 # Module 3.17: limit what every sidecar in course-proxy hears about.
 # A Sidecar named "default" with no workloadSelector applies to the whole namespace.
 # egress.hosts lists "namespace/host" patterns: "./*" means every Service in this
@@ -390,20 +774,56 @@ spec:
     - hosts:
         - "./*"
         - "istio-system/*"
+```
 
-$ kubectl apply -f platform-engineering/manifests/3.17-sidecar-scope.yaml
+**Command**
+
+```bash
+kubectl apply -f platform-engineering/manifests/3.17-sidecar-scope.yaml
+```
+
+**Result**
+
+```text
 sidecar.networking.istio.io/default created
+```
 
-$ for t in cluster listener route endpoint; do printf "%-9s" $t; istioctl proxy-config $t deploy/client -n course-proxy | tail -n +2 | wc -l; done
+**Command**
+
+```bash
+for t in cluster listener route endpoint; do printf "%-9s" $t; istioctl proxy-config $t deploy/client -n course-proxy | tail -n +2 | wc -l; done
+```
+
+**Result**
+
+```text
 cluster        16
 listener       26
 route          11
 endpoint       12
+```
 
-$ kubectl -n course-proxy exec deploy/client -c istio-proxy -- pilot-agent request GET config_dump | wc -c
+**Command**
+
+```bash
+kubectl -n course-proxy exec deploy/client -c istio-proxy -- pilot-agent request GET config_dump | wc -c
+```
+
+**Result**
+
+```text
   453599
+```
 
-$ istioctl proxy-config cluster deploy/client -n course-proxy --direction outbound
+**Command**
+
+```bash
+istioctl proxy-config cluster deploy/client -n course-proxy --direction outbound
+```
+
+**Result**
+
+```text
 SERVICE FQDN                               PORT      SUBSET     DIRECTION     TYPE     DESTINATION RULE
 httpbin.course-proxy.svc.cluster.local     8000      -          outbound      EDS
 istiod.istio-system.svc.cluster.local      443       -          outbound      EDS
@@ -418,14 +838,39 @@ kiali.istio-system.svc.cluster.local       20001     -          outbound      ED
 
 Envoy rarely hands memory back, so the heap shows the saving only in a fresh pod. Restart the client, wait a minute, and measure again:
 
-```console
-$ kubectl -n course-proxy rollout restart deploy/client
+**Command**
+
+```bash
+kubectl -n course-proxy rollout restart deploy/client
+```
+
+**Result**
+
+```text
 deployment.apps/client restarted
+```
 
-$ kubectl -n course-proxy rollout status deploy/client
+**Command**
+
+```bash
+kubectl -n course-proxy rollout status deploy/client
+```
+
+**Result**
+
+```text
 deployment "client" successfully rolled out
+```
 
-$ kubectl -n course-proxy exec deploy/client -c istio-proxy -- pilot-agent request GET memory | grep allocated
+**Command**
+
+```bash
+kubectl -n course-proxy exec deploy/client -c istio-proxy -- pilot-agent request GET memory | grep allocated
+```
+
+**Result**
+
+```text
  "allocated": "6983624",
 ```
 
@@ -433,11 +878,27 @@ $ kubectl -n course-proxy exec deploy/client -c istio-proxy -- pilot-agent reque
 
 Now the catch. Call a Service outside the list:
 
-```console
-$ kubectl -n course-proxy exec deploy/client -c curl -- curl -s -m 5 -o /dev/null -w "headlamp %{http_code}\n" http://headlamp.headlamp/
-headlamp 200
+**Command**
 
-$ kubectl -n course-proxy exec deploy/client -c curl -- curl -s -m 5 -o /dev/null -w "frontend %{http_code}\n" http://frontend.shop:3000/healthz
+```bash
+kubectl -n course-proxy exec deploy/client -c curl -- curl -s -m 5 -o /dev/null -w "headlamp %{http_code}\n" http://headlamp.headlamp/
+```
+
+**Result**
+
+```text
+headlamp 200
+```
+
+**Command**
+
+```bash
+kubectl -n course-proxy exec deploy/client -c curl -- curl -s -m 5 -o /dev/null -w "frontend %{http_code}\n" http://frontend.shop:3000/healthz
+```
+
+**Result**
+
+```text
 frontend 000
 command terminated with exit code 52
 ```
@@ -446,8 +907,15 @@ command terminated with exit code 52
 
 ### 7. Block unknown destinations
 
-```console
-$ diff platform-engineering/manifests/3.17-sidecar-scope.yaml platform-engineering/manifests/3.17-sidecar-registry-only.yaml
+**Command**
+
+```bash
+diff platform-engineering/manifests/3.17-sidecar-scope.yaml platform-engineering/manifests/3.17-sidecar-registry-only.yaml
+```
+
+**Result**
+
+```text
 1,5c1,3
 < # Module 3.17: limit what every sidecar in course-proxy hears about.
 < # A Sidecar named "default" with no workloadSelector applies to the whole namespace.
@@ -461,15 +929,42 @@ $ diff platform-engineering/manifests/3.17-sidecar-scope.yaml platform-engineeri
 15a14,15
 >   outboundTrafficPolicy:
 >     mode: REGISTRY_ONLY
+```
 
-$ kubectl apply -f platform-engineering/manifests/3.17-sidecar-registry-only.yaml
+**Command**
+
+```bash
+kubectl apply -f platform-engineering/manifests/3.17-sidecar-registry-only.yaml
+```
+
+**Result**
+
+```text
 sidecar.networking.istio.io/default configured
+```
 
-$ kubectl -n course-proxy exec deploy/client -c curl -- curl -s -m 5 -o /dev/null -w "headlamp %{http_code}\n" http://headlamp.headlamp/
+**Command**
+
+```bash
+kubectl -n course-proxy exec deploy/client -c curl -- curl -s -m 5 -o /dev/null -w "headlamp %{http_code}\n" http://headlamp.headlamp/
+```
+
+**Result**
+
+```text
 headlamp 000
 command terminated with exit code 56
+```
 
-$ kubectl -n course-proxy exec deploy/client -c curl -- curl -s -o /dev/null -w "httpbin %{http_code}\n" http://httpbin:8000/status/200
+**Command**
+
+```bash
+kubectl -n course-proxy exec deploy/client -c curl -- curl -s -o /dev/null -w "httpbin %{http_code}\n" http://httpbin:8000/status/200
+```
+
+**Result**
+
+```text
 httpbin 200
 ```
 
@@ -477,11 +972,27 @@ httpbin 200
 
 ### 8. Set the sidecar's own resources
 
-```console
-$ kubectl -n course-proxy get pod -l app=httpbin -o jsonpath='{.items[0].spec.containers[?(@.name=="istio-proxy")].resources}{"\n"}'
-{"limits":{"cpu":"2","memory":"1Gi"},"requests":{"cpu":"100m","memory":"128Mi"}}
+**Command**
 
-$ cat platform-engineering/manifests/3.17-proxy-resources.yaml
+```bash
+kubectl -n course-proxy get pod -l app=httpbin -o jsonpath='{.items[0].spec.containers[?(@.name=="istio-proxy")].resources}{"\n"}'
+```
+
+**Result**
+
+```json
+{"limits":{"cpu":"2","memory":"1Gi"},"requests":{"cpu":"100m","memory":"128Mi"}}
+```
+
+**Command**
+
+```bash
+cat platform-engineering/manifests/3.17-proxy-resources.yaml
+```
+
+**Result**
+
+```yaml
 # Module 3.17: a patch for the httpbin Deployment. The annotations sit on the pod
 # template, because the injector reads them from each new pod. Apply it with
 #   kubectl -n course-proxy patch deploy httpbin --patch-file platform-engineering/manifests/3.17-proxy-resources.yaml
@@ -493,14 +1004,41 @@ spec:
         sidecar.istio.io/proxyMemory: "64Mi"
         sidecar.istio.io/proxyCPULimit: "200m"
         sidecar.istio.io/proxyMemoryLimit: "128Mi"
+```
 
-$ kubectl -n course-proxy patch deploy httpbin --patch-file platform-engineering/manifests/3.17-proxy-resources.yaml
+**Command**
+
+```bash
+kubectl -n course-proxy patch deploy httpbin --patch-file platform-engineering/manifests/3.17-proxy-resources.yaml
+```
+
+**Result**
+
+```text
 deployment.apps/httpbin patched
+```
 
-$ kubectl -n course-proxy rollout status deploy/httpbin
+**Command**
+
+```bash
+kubectl -n course-proxy rollout status deploy/httpbin
+```
+
+**Result**
+
+```text
 deployment "httpbin" successfully rolled out
+```
 
-$ kubectl -n course-proxy get pod -l app=httpbin -o jsonpath='{.items[0].spec.containers[?(@.name=="istio-proxy")].resources}{"\n"}'
+**Command**
+
+```bash
+kubectl -n course-proxy get pod -l app=httpbin -o jsonpath='{.items[0].spec.containers[?(@.name=="istio-proxy")].resources}{"\n"}'
+```
+
+**Result**
+
+```json
 {"limits":{"cpu":"200m","memory":"128Mi"},"requests":{"cpu":"50m","memory":"64Mi"}}
 ```
 
@@ -512,41 +1050,119 @@ The default request of 128 MiB is about four times what the proxy really uses he
 
 Deploy the same two apps in an ambient namespace:
 
-```console
-$ kubectl apply -f platform-engineering/manifests/3.17-ambient-apps.yaml
+**Command**
+
+```bash
+kubectl apply -f platform-engineering/manifests/3.17-ambient-apps.yaml
+```
+
+**Result**
+
+```text
 namespace/course-ambient created
 serviceaccount/httpbin created
 serviceaccount/client created
 deployment.apps/httpbin created
 service/httpbin created
 deployment.apps/client created
+```
 
-$ kubectl -n course-ambient rollout status deploy/client
+**Command**
+
+```bash
+kubectl -n course-ambient rollout status deploy/client
+```
+
+**Result**
+
+```text
 deployment "client" successfully rolled out
+```
 
-$ kubectl -n course-ambient rollout status deploy/httpbin
+**Command**
+
+```bash
+kubectl -n course-ambient rollout status deploy/httpbin
+```
+
+**Result**
+
+```text
 deployment "httpbin" successfully rolled out
 ```
 
 Then measure latency. The function below sends 300 requests from each client over one kept-alive connection and prints the median (p50) and the 95th percentile (p95):
 
-```console
-$ latency() {
+**Command**
+
+```bash
+latency() {
+```
+
+**Result**
+
+```text
   kubectl -n "$1" exec deploy/client -c curl -- sh -c 'curl -s -w "%{time_total}\n" $(for i in $(seq 1 300); do printf -- "-o /dev/null http://httpbin:8000/get "; done) | sort -n | awk "{a[NR]=\$1} END {printf \"p50 %.2f ms, p95 %.2f ms\n\", a[int(NR*0.5)]*1000, a[int(NR*0.95)]*1000}"'
 }
-$ latency course-proxy
+```
+
+**Command**
+
+```bash
+latency course-proxy
+```
+
+**Result**
+
+```text
 p50 0.27 ms, p95 0.42 ms
+```
 
-$ latency course-ambient
+**Command**
+
+```bash
+latency course-ambient
+```
+
+**Result**
+
+```text
 p50 0.12 ms, p95 0.28 ms
+```
 
-$ kubectl label namespace course-ambient istio.io/dataplane-mode-
+**Command**
+
+```bash
+kubectl label namespace course-ambient istio.io/dataplane-mode-
+```
+
+**Result**
+
+```text
 namespace/course-ambient unlabeled
+```
 
-$ latency course-ambient
+**Command**
+
+```bash
+latency course-ambient
+```
+
+**Result**
+
+```text
 p50 0.09 ms, p95 0.30 ms
+```
 
-$ kubectl label namespace course-ambient istio.io/dataplane-mode=ambient
+**Command**
+
+```bash
+kubectl label namespace course-ambient istio.io/dataplane-mode=ambient
+```
+
+**Result**
+
+```text
 namespace/course-ambient labeled
 ```
 
@@ -564,20 +1180,45 @@ On a kept-alive connection ambient adds almost nothing, because ztunnel only mov
 
 Now the memory:
 
-```console
-$ kubectl top pod -n course-proxy --containers
+**Command**
+
+```bash
+kubectl top pod -n course-proxy --containers
+```
+
+**Result**
+
+```text
 POD                       NAME          CPU(cores)   MEMORY(bytes)
 client-7c4c4dd89b-lkmfz   curl          0m           0Mi
 client-7c4c4dd89b-lkmfz   istio-proxy   3m           30Mi
 httpbin-8669c4f84-cr4xn   httpbin       1m           2Mi
 httpbin-8669c4f84-cr4xn   istio-proxy   5m           28Mi
+```
 
-$ kubectl top pod -n course-ambient --containers
+**Command**
+
+```bash
+kubectl top pod -n course-ambient --containers
+```
+
+**Result**
+
+```text
 POD                       NAME      CPU(cores)   MEMORY(bytes)
 client-57854fb759-jm222   curl      3m           0Mi
 httpbin-fb884c77d-48ftg   httpbin   2m           3Mi
+```
 
-$ kubectl top pod -n istio-system | grep ztunnel
+**Command**
+
+```bash
+kubectl top pod -n istio-system | grep ztunnel
+```
+
+**Result**
+
+```text
 ztunnel-htqw5            5m           22Mi
 ```
 
@@ -602,8 +1243,15 @@ ztunnel-htqw5            5m           22Mi
 
 ## Clean up
 
-```console
-$ ./platform-engineering/reset.sh
+**Command**
+
+```bash
+./platform-engineering/reset.sh
+```
+
+**Result**
+
+```text
 Removing course rules from the shop namespace
 Applying the baseline Istio config from manifests/istio
 Turning off the backend experiment settings

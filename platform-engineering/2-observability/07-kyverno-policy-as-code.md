@@ -6,12 +6,7 @@
 
 **You need:** the lab running (`./lab.sh start` starts or repairs it), `helm`, internet access for the Kyverno chart, and about 230 MB of free memory.
 
-RBAC decides *who* may create a Deployment but says nothing about *what* the Deployment looks like, so a team might use an image tagged `latest`, set no memory limit, or run a container as root. In a bank, an auditor asks you to prove every day that every workload follows the rules, with every exception written down, and **Kyverno** does that inside Kubernetes through four jobs:
-
-- It checks every object the API server receives.
-- It fixes what teams forget.
-- It creates the boilerplate every namespace needs.
-- It reports on everything already running.
+RBAC controls who may create an object, but it does not check whether that object follows team rules. For example, a Deployment could use a floating `latest` tag, omit a memory limit, or run as root. **Kyverno** checks requests before Kubernetes stores them, can add safe defaults, can generate standard resources, and can report on workloads that already exist. These policies make the rules visible and enforceable.
 
 Time: about 50 minutes. Adds about 230 MB of memory while it runs.
 
@@ -82,14 +77,31 @@ Regulated companies care because policies change what they tell an auditor: "we 
 
 ### 1. Install Kyverno
 
-```console
-$ helm repo add kyverno https://kyverno.github.io/kyverno/ && helm repo update kyverno
+**Command**
+
+```bash
+helm repo add kyverno https://kyverno.github.io/kyverno/ && helm repo update kyverno
+```
+
+**Result**
+
+```text
 "kyverno" already exists with the same configuration, skipping
 Hang tight while we grab the latest from your chart repositories...
 ...Successfully got an update from the "kyverno" chart repository
 Update Complete. ⎈Happy Helming!⎈
 
-$ cat platform-engineering/manifests/2.7-kyverno-values.yaml
+```
+
+**Command**
+
+```bash
+cat platform-engineering/manifests/2.7-kyverno-values.yaml
+```
+
+**Result**
+
+```text
 # Kyverno with one replica per controller, sized for a laptop.
 # Production runs the admission controller with 3 replicas: if every replica is down,
 # the API server can't call the webhook, and with failurePolicy Fail it rejects changes.
@@ -118,8 +130,18 @@ features:
     enabled: true
     namespace: kyverno
 
-$ helm install kyverno kyverno/kyverno --version 3.8.2 -n kyverno --create-namespace \
+```
+
+**Command**
+
+```bash
+helm install kyverno kyverno/kyverno --version 3.8.2 -n kyverno --create-namespace \
   -f platform-engineering/manifests/2.7-kyverno-values.yaml --wait
+```
+
+**Result**
+
+```text
 NAME: kyverno
 LAST DEPLOYED: Sun Nov 15 10:52:59 2026
 NAMESPACE: kyverno
@@ -146,14 +168,34 @@ The following components have been installed in your cluster:
 
 💡 Note: There is a trade-off when deciding which approach to take regarding Namespace exclusions. Please see the documentation at https://kyverno.io/docs/installation/#security-vs-operability to understand the risks.
 
-$ kubectl -n kyverno get pods
+```
+
+**Command**
+
+```bash
+kubectl -n kyverno get pods
+```
+
+**Result**
+
+```text
 NAME                                             READY   STATUS    RESTARTS   AGE
 kyverno-admission-controller-76c47b4c98-rntvz    1/1     Running   0          8s
 kyverno-background-controller-698b5ccfb5-6nm77   1/1     Running   0          8s
 kyverno-cleanup-controller-7ff4d794b-spbpj       1/1     Running   0          8s
 kyverno-reports-controller-7dc77d7579-q9rrx      1/1     Running   0          8s
 
-$ kubectl get validatingwebhookconfigurations,mutatingwebhookconfigurations | grep kyverno
+```
+
+**Command**
+
+```bash
+kubectl get validatingwebhookconfigurations,mutatingwebhookconfigurations | grep kyverno
+```
+
+**Result**
+
+```text
 validatingwebhookconfiguration.admissionregistration.k8s.io/kyverno-cel-exception-validating-webhook-cfg    1          4s
 validatingwebhookconfiguration.admissionregistration.k8s.io/kyverno-cleanup-validating-webhook-cfg          1          5s
 validatingwebhookconfiguration.admissionregistration.k8s.io/kyverno-exception-validating-webhook-cfg        1          4s
@@ -165,7 +207,17 @@ mutatingwebhookconfiguration.admissionregistration.k8s.io/kyverno-policy-mutatin
 mutatingwebhookconfiguration.admissionregistration.k8s.io/kyverno-resource-mutating-webhook-cfg   0          4s
 mutatingwebhookconfiguration.admissionregistration.k8s.io/kyverno-verify-mutating-webhook-cfg     1          4s
 
-$ kubectl get crd | grep kyverno
+```
+
+**Command**
+
+```bash
+kubectl get crd | grep kyverno
+```
+
+**Result**
+
+```text
 cleanuppolicies.kyverno.io                              2026-11-15T10:53:00Z
 clustercleanuppolicies.kyverno.io                       2026-11-15T10:53:00Z
 clusterephemeralreports.reports.kyverno.io              2026-11-15T10:53:00Z
@@ -220,12 +272,29 @@ So when Kyverno refuses a pod, the refusal goes to the ReplicaSet controller rat
 
 ### 2. Audit an app that breaks the rules
 
-```console
-$ kubectl apply -f platform-engineering/manifests/2.7-namespace.yaml -f platform-engineering/manifests/2.7-legacy-app.yaml
+**Command**
+
+```bash
+kubectl apply -f platform-engineering/manifests/2.7-namespace.yaml -f platform-engineering/manifests/2.7-legacy-app.yaml
+```
+
+**Result**
+
+```text
 namespace/course-policy created
 deployment.apps/legacy created
 
-$ cat platform-engineering/manifests/2.7-require-limits.yaml
+```
+
+**Command**
+
+```bash
+cat platform-engineering/manifests/2.7-require-limits.yaml
+```
+
+**Result**
+
+```text
 # Every container in course-policy needs a memory limit. Audit first: Kyverno reports
 # violations in PolicyReports but blocks nothing. Switch failureAction to Enforce later.
 apiVersion: kyverno.io/v1
@@ -254,27 +323,74 @@ spec:
                   limits:
                     memory: "?*"
 
-$ kubectl apply -f platform-engineering/manifests/2.7-require-limits.yaml
+```
+
+**Command**
+
+```bash
+kubectl apply -f platform-engineering/manifests/2.7-require-limits.yaml
+```
+
+**Result**
+
+```text
 clusterpolicy.kyverno.io/require-memory-limits created
 
-$ kubectl get clusterpolicy
+```
+
+**Command**
+
+```bash
+kubectl get clusterpolicy
+```
+
+**Result**
+
+```text
 NAME                    ADMISSION   BACKGROUND   READY   AGE   MESSAGE
 require-memory-limits   true        true         True    8s    Ready
 
-$ kubectl get clusterpolicy require-memory-limits -o jsonpath='{.status.autogen.rules[*].name}{"\n"}'
+```
+
+**Command**
+
+```bash
+kubectl get clusterpolicy require-memory-limits -o jsonpath='{.status.autogen.rules[*].name}{"\n"}'
+```
+
+**Result**
+
+```text
 autogen-memory-limit autogen-cronjob-memory-limit
 ```
 
 Wait half a minute, then read the reports:
 
-```console
-$ kubectl -n course-policy get policyreport -o 'custom-columns=KIND:.scope.kind,NAME:.scope.name,PASS:.summary.pass,FAIL:.summary.fail'
+**Command**
+
+```bash
+kubectl -n course-policy get policyreport -o 'custom-columns=KIND:.scope.kind,NAME:.scope.name,PASS:.summary.pass,FAIL:.summary.fail'
+```
+
+**Result**
+
+```text
 KIND         NAME                      PASS   FAIL
 Deployment   legacy                    0      1
 Pod          legacy-85ddd5db97-dg6lp   0      1
 ReplicaSet   legacy-85ddd5db97         0      1
 
-$ kubectl -n course-policy get policyreport -o jsonpath='{range .items[*].results[?(@.result=="fail")]}{.policy}: {.message}{"\n"}{end}' | sort -u
+```
+
+**Command**
+
+```bash
+kubectl -n course-policy get policyreport -o jsonpath='{range .items[*].results[?(@.result=="fail")]}{.policy}: {.message}{"\n"}{end}' | sort -u
+```
+
+**Result**
+
+```text
 require-memory-limits: validation error: Every container needs resources.limits.memory. rule autogen-memory-limit failed at path /spec/template/spec/containers/0/resources/limits/
 require-memory-limits: validation error: Every container needs resources.limits.memory. rule memory-limit failed at path /spec/containers/0/resources/limits/
 ```
@@ -283,8 +399,15 @@ require-memory-limits: validation error: Every container needs resources.limits.
 
 ### 3. Enforce, and see what breaks
 
-```console
-$ cat platform-engineering/manifests/2.7-disallow-latest.yaml
+**Command**
+
+```bash
+cat platform-engineering/manifests/2.7-disallow-latest.yaml
+```
+
+**Result**
+
+```text
 # Enforce: images need a real tag. "latest" changes under you, so two pods of the same
 # Deployment may run different code, and a rollback rolls back to nothing in particular.
 apiVersion: kyverno.io/v1
@@ -308,10 +431,30 @@ spec:
             containers:
               - image: "*:* & !*:latest"
 
-$ kubectl apply -f platform-engineering/manifests/2.7-disallow-latest.yaml
+```
+
+**Command**
+
+```bash
+kubectl apply -f platform-engineering/manifests/2.7-disallow-latest.yaml
+```
+
+**Result**
+
+```text
 clusterpolicy.kyverno.io/disallow-latest-tag created
 
-$ kubectl -n course-policy run t1 --image=nginx:latest
+```
+
+**Command**
+
+```bash
+kubectl -n course-policy run t1 --image=nginx:latest
+```
+
+**Result**
+
+```text
 Error from server: admission webhook "validate.kyverno.svc-fail" denied the request:
 
 resource Pod/course-policy/t1 was blocked due to the following policies
@@ -320,7 +463,17 @@ disallow-latest-tag:
   require-image-tag: 'validation error: Use a specific image tag, not latest or none.
     rule require-image-tag failed at path /spec/containers/0/image/'
 
-$ kubectl -n course-policy run t2 --image=nginx
+```
+
+**Command**
+
+```bash
+kubectl -n course-policy run t2 --image=nginx
+```
+
+**Result**
+
+```text
 Error from server: admission webhook "validate.kyverno.svc-fail" denied the request:
 
 resource Pod/course-policy/t2 was blocked due to the following policies
@@ -329,17 +482,44 @@ disallow-latest-tag:
   require-image-tag: 'validation error: Use a specific image tag, not latest or none.
     rule require-image-tag failed at path /spec/containers/0/image/'
 
-$ kubectl -n course-policy run t3 --image=nginx:1.27-alpine
+```
+
+**Command**
+
+```bash
+kubectl -n course-policy run t3 --image=nginx:1.27-alpine
+```
+
+**Result**
+
+```text
 pod/t3 created
 ```
 
 **What you should see.** `t1` and `t2` get refused with `Use a specific image tag, not latest or none.`, while `t3` gets created. Now the legacy app, which uses `nginx:latest`:
 
-```console
-$ kubectl -n course-policy rollout restart deploy/legacy
+**Command**
+
+```bash
+kubectl -n course-policy rollout restart deploy/legacy
+```
+
+**Result**
+
+```text
 deployment.apps/legacy restarted
 
-$ kubectl -n course-policy get deploy,rs,pods
+```
+
+**Command**
+
+```bash
+kubectl -n course-policy get deploy,rs,pods
+```
+
+**Result**
+
+```text
 NAME                     READY   UP-TO-DATE   AVAILABLE   AGE
 deployment.apps/legacy   1/1     0            1           73s
 
@@ -351,7 +531,17 @@ NAME                          READY   STATUS    RESTARTS   AGE
 pod/legacy-85ddd5db97-dg6lp   1/1     Running   0          73s
 pod/t3                        1/1     Running   0          9s
 
-$ kubectl -n course-policy get events --field-selector reason=FailedCreate
+```
+
+**Command**
+
+```bash
+kubectl -n course-policy get events --field-selector reason=FailedCreate
+```
+
+**Result**
+
+```text
 LAST SEEN   TYPE      REASON         OBJECT                         MESSAGE
 9s          Warning   FailedCreate   replicaset/legacy-6cdcfd69ff   Error creating: admission webhook "validate.kyverno.svc-fail" denied the request: ...
 9s          Warning   FailedCreate   replicaset/legacy-6cdcfd69ff   Error creating: admission webhook "validate.kyverno.svc-fail" denied the request: ...
@@ -381,8 +571,15 @@ The rollout hangs while the old pod keeps serving, which is the classic way a ne
 
 ### 4. Grant a written exception
 
-```console
-$ cat platform-engineering/manifests/2.7-exception.yaml
+**Command**
+
+```bash
+cat platform-engineering/manifests/2.7-exception.yaml
+```
+
+**Result**
+
+```text
 # A documented exception: the legacy app may keep its latest tag for now.
 # It lives in the kyverno namespace, where only the platform team may create exceptions.
 apiVersion: kyverno.io/v2
@@ -401,13 +598,43 @@ spec:
           namespaces: [course-policy]
           names: ["legacy*"]
 
-$ kubectl apply -f platform-engineering/manifests/2.7-exception.yaml
+```
+
+**Command**
+
+```bash
+kubectl apply -f platform-engineering/manifests/2.7-exception.yaml
+```
+
+**Result**
+
+```text
 policyexception.kyverno.io/legacy-may-use-latest created
 
-$ kubectl -n course-policy rollout status deploy/legacy
+```
+
+**Command**
+
+```bash
+kubectl -n course-policy rollout status deploy/legacy
+```
+
+**Result**
+
+```text
 deployment "legacy" successfully rolled out
 
-$ kubectl -n course-policy run other --image=nginx:latest
+```
+
+**Command**
+
+```bash
+kubectl -n course-policy run other --image=nginx:latest
+```
+
+**Result**
+
+```text
 Error from server: admission webhook "validate.kyverno.svc-fail" denied the request:
 
 resource Pod/course-policy/other was blocked due to the following policies
@@ -421,13 +648,30 @@ disallow-latest-tag:
 
 Now try the shortcut a team might try, putting the same exception in `course-policy` for `other*`:
 
-```console
-$ sed 's/namespace: kyverno/namespace: course-policy/; s/name: legacy-may-use-latest/name: self-service/; s/"legacy\*"/"other*"/' \
+**Command**
+
+```bash
+sed 's/namespace: kyverno/namespace: course-policy/; s/name: legacy-may-use-latest/name: self-service/; s/"legacy\*"/"other*"/' \
   platform-engineering/manifests/2.7-exception.yaml | kubectl apply -f -
+```
+
+**Result**
+
+```text
 Warning: PolicyException resource namespace must match the defined namespace.
 policyexception.kyverno.io/self-service created
 
-$ kubectl -n course-policy run other --image=nginx:latest
+```
+
+**Command**
+
+```bash
+kubectl -n course-policy run other --image=nginx:latest
+```
+
+**Result**
+
+```text
 Error from server: admission webhook "validate.kyverno.svc-fail" denied the request:
 
 resource Pod/course-policy/other was blocked due to the following policies
@@ -436,7 +680,17 @@ disallow-latest-tag:
   require-image-tag: 'validation error: Use a specific image tag, not latest or none.
     rule require-image-tag failed at path /spec/containers/0/image/'
 
-$ kubectl -n course-policy delete policyexception self-service
+```
+
+**Command**
+
+```bash
+kubectl -n course-policy delete policyexception self-service
+```
+
+**Result**
+
+```text
 policyexception.kyverno.io "self-service" deleted
 ```
 
@@ -444,8 +698,15 @@ policyexception.kyverno.io "self-service" deleted
 
 ### 5. Fill in what teams forget
 
-```console
-$ cat platform-engineering/manifests/2.7-add-defaults.yaml
+**Command**
+
+```bash
+cat platform-engineering/manifests/2.7-add-defaults.yaml
+```
+
+**Result**
+
+```text
 # Mutate: fill in what teams forget. The +( ) anchor means "add only if missing".
 apiVersion: kyverno.io/v1
 kind: ClusterPolicy
@@ -471,20 +732,70 @@ spec:
                   limits:
                     +(memory): 128Mi
 
-$ kubectl apply -f platform-engineering/manifests/2.7-add-defaults.yaml
+```
+
+**Command**
+
+```bash
+kubectl apply -f platform-engineering/manifests/2.7-add-defaults.yaml
+```
+
+**Result**
+
+```text
 clusterpolicy.kyverno.io/add-defaults created
 
-$ kubectl -n course-policy run plain --image=nginx:1.27-alpine
+```
+
+**Command**
+
+```bash
+kubectl -n course-policy run plain --image=nginx:1.27-alpine
+```
+
+**Result**
+
+```text
 pod/plain created
 
-$ kubectl -n course-policy get pod plain -o jsonpath='{.metadata.labels}{"\n"}{.spec.containers[0].resources.limits}{"\n"}'
+```
+
+**Command**
+
+```bash
+kubectl -n course-policy get pod plain -o jsonpath='{.metadata.labels}{"\n"}{.spec.containers[0].resources.limits}{"\n"}'
+```
+
+**Result**
+
+```text
 {"run":"plain","team":"unassigned"}
 {"memory":"128Mi"}
 
-$ kubectl -n course-policy run owned --image=nginx:1.27-alpine --labels=team=payments
+```
+
+**Command**
+
+```bash
+kubectl -n course-policy run owned --image=nginx:1.27-alpine --labels=team=payments
+```
+
+**Result**
+
+```text
 pod/owned created
 
-$ kubectl -n course-policy get pod owned -o jsonpath='{.metadata.labels}{"\n"}'
+```
+
+**Command**
+
+```bash
+kubectl -n course-policy get pod owned -o jsonpath='{.metadata.labels}{"\n"}'
+```
+
+**Result**
+
+```text
 {"team":"payments"}
 ```
 
@@ -492,8 +803,15 @@ $ kubectl -n course-policy get pod owned -o jsonpath='{.metadata.labels}{"\n"}'
 
 ### 6. Generate the boilerplate for every tenant
 
-```console
-$ cat platform-engineering/manifests/2.7-generate-tenant.yaml
+**Command**
+
+```bash
+cat platform-engineering/manifests/2.7-generate-tenant.yaml
+```
+
+**Result**
+
+```text
 # Generate: every namespace labelled tenant=true gets a quota and a default-deny
 # NetworkPolicy the moment it's created. synchronize keeps them in place: delete one,
 # and Kyverno puts it back.
@@ -539,29 +857,99 @@ spec:
             podSelector: {}
             policyTypes: [Ingress]
 
-$ kubectl apply -f platform-engineering/manifests/2.7-generate-tenant.yaml
+```
+
+**Command**
+
+```bash
+kubectl apply -f platform-engineering/manifests/2.7-generate-tenant.yaml
+```
+
+**Result**
+
+```text
 clusterpolicy.kyverno.io/tenant-baseline created
 
-$ kubectl create namespace course-tenant-a
+```
+
+**Command**
+
+```bash
+kubectl create namespace course-tenant-a
+```
+
+**Result**
+
+```text
 namespace/course-tenant-a created
 
-$ kubectl label namespace course-tenant-a course-policy/tenant=true
+```
+
+**Command**
+
+```bash
+kubectl label namespace course-tenant-a course-policy/tenant=true
+```
+
+**Result**
+
+```text
 namespace/course-tenant-a labeled
 
-$ kubectl -n course-tenant-a get resourcequota,networkpolicy
+```
+
+**Command**
+
+```bash
+kubectl -n course-tenant-a get resourcequota,networkpolicy
+```
+
+**Result**
+
+```text
 NAME                         AGE   REQUEST      LIMIT
 resourcequota/tenant-quota   8s    pods: 0/10   limits.memory: 0/2Gi
 
 NAME                                                   POD-SELECTOR   AGE
 networkpolicy.networking.k8s.io/default-deny-ingress   <none>         8s
 
-$ kubectl -n course-tenant-a get networkpolicy default-deny-ingress -o jsonpath='{.metadata.uid}{"\n"}'
+```
+
+**Command**
+
+```bash
+kubectl -n course-tenant-a get networkpolicy default-deny-ingress -o jsonpath='{.metadata.uid}{"\n"}'
+```
+
+**Result**
+
+```text
 5d529ffd-5fe2-4f5f-b57e-0460625bb8b7
 
-$ kubectl -n course-tenant-a delete networkpolicy default-deny-ingress
+```
+
+**Command**
+
+```bash
+kubectl -n course-tenant-a delete networkpolicy default-deny-ingress
+```
+
+**Result**
+
+```text
 networkpolicy.networking.k8s.io "default-deny-ingress" deleted
 
-$ kubectl -n course-tenant-a get networkpolicy default-deny-ingress -o jsonpath='{.metadata.uid}{"\n"}'
+```
+
+**Command**
+
+```bash
+kubectl -n course-tenant-a get networkpolicy default-deny-ingress -o jsonpath='{.metadata.uid}{"\n"}'
+```
+
+**Result**
+
+```text
 2000d6c0-0fa3-4abe-8ab7-2ed1e9cfd871
 ```
 
@@ -574,8 +962,15 @@ Delete the NetworkPolicy, and it comes back at once with a new uid, because `syn
 
 ### 7. The CEL style
 
-```console
-$ cat platform-engineering/manifests/2.7-cel-policy.yaml
+**Command**
+
+```bash
+cat platform-engineering/manifests/2.7-cel-policy.yaml
+```
+
+**Result**
+
+```text
 # The newer CEL style: a Kyverno ValidatingPolicy, close to Kubernetes' own
 # ValidatingAdmissionPolicy. Deployments in course-policy need an owner label.
 apiVersion: policies.kyverno.io/v1
@@ -597,18 +992,58 @@ spec:
     - expression: "has(object.metadata.labels) && 'owner' in object.metadata.labels"
       message: "Deployments in course-policy need an owner label."
 
-$ kubectl apply -f platform-engineering/manifests/2.7-cel-policy.yaml
+```
+
+**Command**
+
+```bash
+kubectl apply -f platform-engineering/manifests/2.7-cel-policy.yaml
+```
+
+**Result**
+
+```text
 validatingpolicy.policies.kyverno.io/require-owner-label created
 
-$ kubectl get validatingpolicy
+```
+
+**Command**
+
+```bash
+kubectl get validatingpolicy
+```
+
+**Result**
+
+```text
 NAME                  AGE   READY
 require-owner-label   8s    true
 
-$ kubectl -n course-policy create deployment no-owner --image=nginx:1.27-alpine
+```
+
+**Command**
+
+```bash
+kubectl -n course-policy create deployment no-owner --image=nginx:1.27-alpine
+```
+
+**Result**
+
+```text
 error: failed to create deployment: admission webhook "vpol.validate.kyverno.svc-fail" denied the request: Policy require-owner-label failed: Deployments in course-policy need an owner label.
 
-$ kubectl -n course-policy create deployment with-owner --image=nginx:1.27-alpine --dry-run=client -o yaml \
+```
+
+**Command**
+
+```bash
+kubectl -n course-policy create deployment with-owner --image=nginx:1.27-alpine --dry-run=client -o yaml \
   | kubectl label --local -f - owner=team-shop -o yaml | kubectl apply -f -
+```
+
+**Result**
+
+```text
 deployment.apps/with-owner created
 ```
 
@@ -633,8 +1068,15 @@ deployment.apps/with-owner created
 
 ## Clean up
 
-```console
-$ ./platform-engineering/reset.sh
+**Command**
+
+```bash
+./platform-engineering/reset.sh
+```
+
+**Result**
+
+```text
 Removing course rules from the shop namespace
 Applying the baseline Istio config from manifests/istio
 Turning off the backend experiment settings

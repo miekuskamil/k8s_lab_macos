@@ -4,13 +4,13 @@
 
 **Before this module:** [module 4.2](02-hardening-access-to-the-api.md). No other module covers node hardening, so this module starts from the basics.
 
-Kubernetes runs on ordinary Linux machines, so an attacker who escapes a container lands on a machine with whatever services, users and credentials it holds. This module makes the node itself a poor place to land, so that an escape stays a small incident. It has six tasks here and one in module 4.7, and takes about an hour.
+Kubernetes runs on Linux machines. If an attacker escapes a container, the node's services, users and credentials are within reach. This module reduces what an attacker can do after reaching a node. It has six tasks here and one in module 4.7, and takes about an hour.
 
 Seccomp and AppArmor protect the node as well, and they live in [module 4.6, task 4](06-runtime-security-and-auditing.md#task-4-a-seccomp-profile) and [module 4.7, task 6](07-kernel-and-host-security.md#task-6-an-apparmor-profile).
 
 ## The module in one table
 
-Kubernetes security usually starts at the API, but this module starts one floor lower, at the Linux machine under the kubelet, and each task answers one question about that machine:
+Kubernetes security often focuses on the API. This module looks below it, at the Linux machine running the kubelet. Each task answers a question about that node:
 
 | Question | Tool | Task |
 |---|---|---|
@@ -23,49 +23,49 @@ Kubernetes security usually starts at the API, but this module starts one floor 
 
 ## Concept: the node is the last wall
 
-A container is a normal Linux process with a few fences around it, and it shares the node's kernel with every other container. When an attacker escapes a container, through a kernel bug, a privileged pod or a `hostPath` mount, they land on the node itself, and from there the node's own settings decide how far they get.
+A container is a Linux process with a few restrictions, but it shares the node's kernel with other containers. An attacker may escape through a kernel bug, a privileged pod or a `hostPath` mount. After that, the node's own settings determine what they can reach.
 
-A hotel shows the idea well, with the container as a room and the node as the building. A guest who climbs out of the window lands in the corridor. A hardened hotel has locked service doors, no master keys lying on trolleys, and staff who carry only the keys for their own floor, while a soft hotel hands the intruder the whole building.
+Think of the container as a hotel room and the node as the building. An attacker who climbs out of the room reaches the corridor. A hardened building has locked service doors, no master keys left around, and staff with keys only for their own floor. A poorly protected building gives the intruder access to everything.
 
-The **attack surface** is everything an attacker might use to get in or move on: listening ports, installed packages, running services, user accounts, files with credentials and kernel features. Each item is a door, and a Kubernetes node needs very few of them, namely the kubelet, the container runtime, the CNI agent and SSH for the admins. Everything else is risk without benefit.
+The **attack surface** is everything an attacker might use to enter a system or move through it. It includes listening ports, installed packages, services, user accounts, credential files and kernel features. A Kubernetes node needs only a few of these doors: the kubelet, container runtime, CNI agent and SSH for administrators. Other services add risk without helping the node do its job.
 
-**Least privilege** is the rule that narrows the remaining doors as far as the job allows, because each user, each program and each credential gets the rights its job needs and nothing more. The rest of this module applies those two ideas, a small surface and least privilege, to services, kernel modules, logins, users, kubeconfig files and the kubelet's own identity.
+**Least privilege** means giving each user, program and credential only the access needed for its job. The rest of this module applies least privilege and a smaller attack surface to services, kernel modules, logins, user accounts, kubeconfig files and the kubelet's identity.
 
 ## Concept: services nobody needs
 
-Every listening service is a program that accepts input from the network. A bug in that program, or a weak setting such as clear text passwords, gives an attacker a way in or a way to stay, so shrinking the surface follows the same four steps every time:
+Every listening service accepts network input. A bug or weak setting, such as clear-text passwords, can give an attacker a way in or a way to stay. To reduce this risk, follow four steps:
 
 1. List what listens: `ss -tlnp` shows TCP sockets with the owning process.
 2. Find which package owns the program: `dpkg -S /usr/sbin/vsftpd`.
 3. Stop and disable the service: `systemctl disable --now vsftpd`.
 4. Remove the package: `apt-get purge vsftpd`, so a later reboot or upgrade doesn't bring it back.
 
-Step 4 matters, because a disabled service is still on disk, and the next `apt-get upgrade` or a careless `systemctl start` revives it. In task 1, `ss` showed vsftpd on port 21. vsftpd is an FTP server, and FTP sends passwords in clear text, so it has no place on a Kubernetes node.
+Removing the package matters because a disabled service is still installed. A later `apt-get upgrade` or an accidental `systemctl start` could bring it back. In task 1, `ss` shows vsftpd listening on port 21. It is an FTP server, and FTP sends passwords in clear text, so this node does not need it.
 
-A service doesn't need a package to exist. An attacker who got root once often leaves a **backdoor**, a hidden way back in, such as a copied binary with an innocent name that a systemd unit starts so it survives a reboot. Three commands follow the trail from the open port back to the file:
+An unwanted service may not belong to an installed package. An attacker who gained root might leave a **backdoor**, a hidden way to return. For example, they could copy a program under an ordinary name and use a systemd unit to start it after reboot. These commands trace an open port back to its file:
 
 1. `ss -tlnp` names the process and its PID.
 2. `/proc/<pid>/exe` points to the file that really runs, whatever the process calls itself.
 3. `systemctl status <pid>` names the unit that started it.
 
-In task 4, that trail led from a process called `sysmond` to `/usr/local/lib/.sysmon/sysmond`, a renamed copy of `socat` that handed a root shell to anybody on port 4444. `dpkg -S` found no package for it, which is a warning sign on its own.
+In task 4, the trail leads from a process named `sysmond` to `/usr/local/lib/.sysmon/sysmond`. It is a renamed copy of `socat` that gives anyone connecting on port 4444 a root shell. `dpkg -S` finds no package that owns it, which is a warning sign.
 
 **What this stops.** Removing services stops attacks on software the node never needed, and finding backdoors stops an attacker who already got in once from coming back.
 
-**Exam traps.** Disabling a service is not the same as removing it. Check afterwards that the port is really closed with `ss -tlnp`, because a socket-activated unit keeps listening even after you stop its service.
+**Exam traps.** Stopping a service does not remove its package. After removing it, check with `ss -tlnp` that the port is closed. A socket-activated unit may keep listening after its service stops.
 
 ## Concept: kernel modules
 
-The kernel is the one program that every container shares, so its size matters most. The kernel loads **modules**, which are pieces of kernel code, on demand. A program that opens a socket for an unusual protocol, such as DCCP or TIPC, makes the kernel load that protocol's module with all its code and its bugs, and any process on the node triggers such a load, including one inside a container. Several kernel exploits started exactly this way, with an old, rarely used network protocol that an unprivileged process asked for.
+Every container shares the node's kernel, so a bug there can affect them all. The kernel loads **modules**, or extra pieces of kernel code, when needed. For example, opening a socket for DCCP or TIPC can make the kernel load that protocol's module. A process inside a container can trigger the same load. Some kernel attacks have used old, rarely used network protocols that an unprivileged process could request.
 
-The CIS benchmark for Linux lists modules that a server never needs and asks you to block them. A file in `/etc/modprobe.d/` does that with two kinds of lines:
+The Linux CIS benchmark lists modules that a server does not need and recommends blocking them. A file in `/etc/modprobe.d/` can use two kinds of lines:
 
 | Line | Effect |
 |---|---|
 | `blacklist dccp` | stops loading by alias, for example when hardware or a socket asks for it. A direct `modprobe dccp` still works |
 | `install dccp /bin/false` | replaces the load command with one that fails. Every load fails, direct ones too |
 
-Use both lines. The file stops future loads only, so also unload a module that is already in with `modprobe -r dccp`, and use `modprobe -n -v dccp` to see what a load would do without doing it.
+Use both lines. The file blocks future loads, but does not remove a module that is already loaded. Unload that module with `modprobe -r dccp`. Use `modprobe -n -v dccp` to check what a load would do without loading it.
 
 The kind nodes share one kernel with every container on your Mac and may not load modules, so this task runs on a VM, as [module 4.7, task 4](07-kernel-and-host-security.md#task-4-keep-a-kernel-module-out).
 
@@ -75,12 +75,12 @@ The kind nodes share one kernel with every container on your Mac and may not loa
 
 ## Concept: remote logins
 
-An exam node usually runs `sshd`, the SSH server, which is the main door for people and therefore also the main door for password guessing. Two settings matter most:
+An exam node usually runs `sshd`, the SSH server. It is the main way administrators connect, and so it is also a target for password guessing. Two settings matter most:
 
 1. `PermitRootLogin no` stops direct root logins. Every admin logs in as themselves and uses `sudo`, so the logs show who did what.
 2. `PasswordAuthentication no` leaves only keys. A key is a long random secret that never crosses the network, so guessing gets an attacker nowhere.
 
-Ubuntu's `/etc/ssh/sshd_config` starts with `Include /etc/ssh/sshd_config.d/*.conf`, and for most settings sshd keeps the first value it reads. That means a line in a drop-in file beats the same setting further down the main file.
+Ubuntu's `/etc/ssh/sshd_config` starts with `Include /etc/ssh/sshd_config.d/*.conf`. For most settings, sshd keeps the first value it reads. A setting in an included file can therefore take effect before the same setting later in the main file.
 
 **What this stops.** These two lines stop password guessing against the node and stop anonymous root sessions that leave no trace of who acted.
 
@@ -88,12 +88,12 @@ Ubuntu's `/etc/ssh/sshd_config` starts with `Include /etc/ssh/sshd_config.d/*.co
 
 ## Concept: people on the node
 
-On a Linux node the big right is root, and `sudo` hands it out. Ubuntu grants it in two places:
+On a Linux node, root has the most access. Ubuntu lets users run commands as root through `sudo`, with access granted in two places:
 
 1. Membership in the `sudo` group.
 2. Files under `/etc/sudoers.d/`, which grant rights to single users, sometimes with `NOPASSWD:ALL`, meaning any command without a password.
 
-A user who needs no root keeps the account but loses both grants, because removing only one leaves the other working. A user who left the team keeps the files for the audit trail, but the account gets locked with `passwd -l`, so nobody logs in as that user again.
+If a user no longer needs root, keep the account but remove both grants. Removing only one leaves the other in place. If the person has left the team, keep the account files for the audit trail but lock the account with `passwd -l`.
 
 **What this stops.** Fewer root users means fewer accounts whose stolen password or key turns into root on a node, and from there into every container on it.
 
@@ -101,11 +101,11 @@ A user who needs no root keeps the account but loses both grants, because removi
 
 ## Concept: kubeconfig files are keys
 
-A **kubeconfig** file tells kubectl where the API server is and how to log in, and many kubeconfig files embed a client certificate together with its private key. Whoever holds such a file is that user, from any machine that reaches the API server.
+A **kubeconfig** file tells `kubectl` where the API server is and how to authenticate. Many kubeconfig files contain a client certificate and its private key. Anyone who has that file can act as that user from a machine that can reach the API server.
 
-`/etc/kubernetes/admin.conf` holds a client certificate for a cluster administrator. kubeadm also writes `super-admin.conf`, whose certificate sits in the group `system:masters`, a group that skips authorization entirely. Both belong on the control plane, readable by root only, because a copy in somebody's home folder or a backup folder is a full admin key lying in the corridor.
+`/etc/kubernetes/admin.conf` contains a client certificate for a cluster administrator. kubeadm also writes `super-admin.conf`, whose certificate belongs to `system:masters`, a group that skips authorization. Keep both files on the control plane and readable only by root. A copy in a home directory or backup folder is an exposed administrator key.
 
-Kubernetes has no revocation list for client certificates, which is a list of certificates that a server refuses even though they haven't expired. Without one, nothing stops a leaked certificate before its expiry date, which kubeadm sets a year out. Deleting the leaked file stops the next person from finding it, but it leaves the certificate working for anybody who already copied it.
+Kubernetes has no **revocation list** for client certificates, which would let a server reject a certificate before its expiry date. kubeadm certificates last a year, so a leaked certificate keeps working until it expires. Deleting the file prevents future copies but does not disable a certificate someone already copied.
 
 **What this stops.** Removing copies and tightening file modes stops a local user, a backup reader or a container with a `hostPath` mount from picking up cluster admin rights.
 
@@ -113,9 +113,9 @@ Kubernetes has no revocation list for client certificates, which is a list of ce
 
 ## Concept: a stolen kubelet identity
 
-Every kubelet holds a client certificate for the user `system:node:<name>` in the group `system:nodes`, stored in `/var/lib/kubelet/pki/`. The kubelet needs real rights, because it reads the pods scheduled to its node with their Secrets and ConfigMaps, and writes their status. So anybody who is root on one node owns that identity, and with it the kubelet's rights.
+Each kubelet has a client certificate for `system:node:<name>` in the `system:nodes` group, stored in `/var/lib/kubelet/pki/`. The kubelet needs permissions to read pods assigned to its node, including their Secrets and ConfigMaps, and to update their status. Anyone with root access on a node can use that kubelet identity and its permissions.
 
-The question is how far those rights reach. If every kubelet read every Secret in the cluster, one escaped container would read them all, so two layers limit the kubelet's reach:
+The important question is how far those permissions reach. If every kubelet could read every Secret, one container escape could expose all of them. Two controls limit the kubelet:
 
 ![The kubelet's request passes the Node authorizer, which refuses objects of other nodes, and NodeRestriction, which refuses protected labels, before it reaches etcd](../../docs/diagrams/chapters/cks-node-limits.svg)
 
@@ -123,36 +123,43 @@ The question is how far those rights reach. If every kubelet read every Secret i
 2. The **Node authorizer** checks reads and writes against the node's own pods. A kubelet reads only the Secrets, ConfigMaps and volumes that pods on its own node use, and in 1.37 only its own Node object.
 3. The **NodeRestriction** admission plugin checks the object of every write. A kubelet changes only its own Node and the pods bound to it, and never sets labels with the `node-restriction.kubernetes.io/` prefix.
 
-The two layers split the work along the request chain from [module 4.2](02-hardening-access-to-the-api.md#concept-one-request-six-steps). The Node authorizer works at step 2 and sees the verb and the target, while NodeRestriction works at step 5 and sees the object's contents, such as which labels a Node update sets.
+These controls work at different points in the request chain from [module 4.2](02-hardening-access-to-the-api.md#concept-one-request-six-steps). The Node authorizer works at step 2 and checks the verb and target. NodeRestriction works at step 5 and checks the object, such as labels in a Node update.
 
-The label prefix exists for a reason. Admins use labels under it to steer sensitive workloads to trusted nodes with a nodeSelector or node affinity, so a kubelet that set such a label on itself would let a compromised node attract the very workloads meant to avoid it.
+Administrators use the protected label prefix to schedule sensitive workloads only on trusted nodes. If a kubelet could add one of those labels to its own node, a compromised node could attract the workloads that are meant to avoid it.
 
-**What this stops.** Together, the two layers turn "root on one node" into "root on one node and the Secrets of the pods already there", instead of "every Secret in the cluster". They also stop a node from lying about itself to attract sensitive pods.
+**What this stops.** Together, these controls limit a node's root user to the Secrets used by pods on that node, rather than every Secret in the cluster. They also stop a node from claiming it is trusted in order to attract sensitive pods.
 
 **Exam traps.** The test run measured both layers. With NodeRestriction off, the kubelet of `practice-worker` still failed to touch `practice-control-plane`, because the Node authorizer refused the read first with `node 'practice-worker' cannot read 'practice-control-plane', only its own Node object`, which is why one check in task 3 passes even before the fix. But the kubelet set `node-restriction.kubernetes.io/practice=1` on itself without complaint, and with NodeRestriction back the same label failed with `is not allowed to modify labels: node-restriction.kubernetes.io/practice`. Also remove `AlwaysAdmit` when you find it, because that old plugin admits everything.
 
 ## The bigger picture: defence in depth on the node
 
-No single control in this module stops a determined attacker, but together they make each step costly. An attacker who escapes a container finds no extra services to abuse, no buggy kernel modules to load, no admin kubeconfig to pick up, no sudo rights for the account they stole, and a kubelet identity that reaches only its own node. Security people call that **defence in depth**, which means several independent layers, so that one failure doesn't decide the outcome.
+No single control in this module stops every attacker. Together, they make an attack harder at each step. After escaping a container, an attacker should find fewer services, no unnecessary kernel modules, no exposed admin kubeconfig, fewer sudo rights and a kubelet identity limited to its own node. This is **defence in depth**: several independent protections, so one failure does not decide the outcome.
 
-Real platform teams go further than hand-tuning each node. They build node images with a minimal operating system, often one made only for containers, such as Talos, which has no package manager and no SSH at all. They replace nodes instead of patching them, so any backdoor dies with the old machine, and they log every sudo and SSH session centrally, so the record survives an attacker who wipes the node's own logs.
+Platform teams often go beyond configuring each node by hand. They build minimal node images, sometimes with an operating system made for containers, such as Talos, which has no package manager or SSH. They replace nodes instead of patching them, so a backdoor is removed with the old node. They also send sudo and SSH logs to a central system, where the records remain even if an attacker deletes local logs.
 
 ## Why this way
 
-**Why remove packages instead of only stopping services?** A stopped service waits on disk for the next upgrade, reboot script or tired admin to start it again, while a removed package is gone.
+**Why remove packages instead of only stopping services?** A stopped service remains installed and might be started by an upgrade, reboot script or administrator. Removing the package removes that software from the node.
 
-**Why does Kubernetes split the kubelet's limits across two components?** Authorization sees the request and not the object, so "update Node practice-worker" looks the same whether it changes a status field or adds a protected label. Only admission reads the object, which means the label rule has to live there.
+**Why does Kubernetes use two controls for the kubelet?** Authorization sees the request, not the object. "Update Node practice-worker" looks the same whether it changes a status field or adds a protected label. Admission reads the object, so the protected-label rule belongs there.
 
-**Why not just revoke a leaked client certificate?** Kubernetes never built certificate revocation into the API server. Short-lived credentials, such as bound tokens and OIDC logins, avoid the problem, which is why production clusters keep long-lived client certificates for break-glass use only.
+**Why not revoke a leaked client certificate?** The API server has no certificate-revocation feature. Short-lived credentials, such as bound tokens and OIDC logins, avoid long exposure. Production clusters therefore keep long-lived client certificates for emergency access only.
 
-**Why block kernel modules at all, if root on the node loads them anyway?** The block matters for processes that are not root, such as containers, because their socket calls trigger automatic loads, and the `install` line stops exactly that path.
+**Why block kernel modules if root can load them?** The block also protects against non-root processes, including containers. A socket request can trigger an automatic module load, and the `install` rule blocks that path.
 
 ## Task 1: Remove a service nobody needs
 
 **Time budget:** 4 minutes. **Host:** `practice-worker`.
 
-```console
-$ ./lab.sh task setup 4.3.1
+**Command**
+
+```bash
+./lab.sh task setup 4.3.1
+```
+
+**Result**
+
+```text
 == setup task 4.3.1
 LISTEN 0      32                 *:21               *:*    users:(("vsftpd",pid=68941,fd=3))     
 ```
@@ -162,16 +169,53 @@ LISTEN 0      32                 *:21               *:*    users:(("vsftpd",pid=
 <details>
 <summary>Solution</summary>
 
-```console
-root@practice-worker:~# ss -tlnp | grep ':21 '
+**Command**
+
+```bash
+ss -tlnp | grep ':21 '
+```
+
+**Result**
+
+```text
 LISTEN 0      32                 *:21               *:*    users:(("vsftpd",pid=68941,fd=3))     
-root@practice-worker:~# dpkg -S /usr/sbin/vsftpd
+```
+
+**Command**
+
+```bash
+dpkg -S /usr/sbin/vsftpd
+```
+
+**Result**
+
+```text
 vsftpd: /usr/sbin/vsftpd
-root@practice-worker:~# systemctl disable --now vsftpd
+```
+
+**Command**
+
+```bash
+systemctl disable --now vsftpd
+```
+
+**Result**
+
+```text
 Synchronizing state of vsftpd.service with SysV service script with /usr/lib/systemd/systemd-sysv-install.
 Executing: /usr/lib/systemd/systemd-sysv-install disable vsftpd
 Removed "/etc/systemd/system/multi-user.target.wants/vsftpd.service".
-root@practice-worker:~# apt-get purge -y vsftpd
+```
+
+**Command**
+
+```bash
+apt-get purge -y vsftpd
+```
+
+**Result**
+
+```text
 ...
 The following packages were automatically installed and are no longer required:
   libdeflate0 ncurses-term openssh-sftp-server python3-blinker
@@ -188,15 +232,33 @@ Removing vsftpd (3.0.5-0ubuntu3.1)…
 ...
 Purging configuration files for vsftpd (3.0.5-0ubuntu3.1)…
 ...
-root@practice-worker:~# ss -tlnp | grep ':21 '        # prints nothing now
+```
+
+**Command**
+
+```bash
+ss -tlnp | grep ':21 '        # prints nothing now
+```
+
+**Result**
+
+```text
+No output.
 ```
 
 In the test run, `ss` showed `users:(("vsftpd",pid=41498,fd=3))` on `*:21`, and `dpkg -S` answered `vsftpd: /usr/sbin/vsftpd`. vsftpd is an FTP server, and FTP sends passwords in clear text, so it has no place on a Kubernetes node.
 
 </details>
 
-```console
-$ ./lab.sh task check 4.3.1
+**Command**
+
+```bash
+./lab.sh task check 4.3.1
+```
+
+**Result**
+
+```text
 == check task 4.3.1
   PASS  nothing listens on TCP port 21
   PASS  the package vsftpd is removed
@@ -207,8 +269,15 @@ $ ./lab.sh task check 4.3.1
 
 **Time budget:** 4 minutes. **Host:** `practice-worker`.
 
-```console
-$ ./lab.sh task setup 4.3.2
+**Command**
+
+```bash
+./lab.sh task setup 4.3.2
+```
+
+**Result**
+
+```text
 == setup task 4.3.2
 ```
 
@@ -217,19 +286,87 @@ $ ./lab.sh task setup 4.3.2
 <details>
 <summary>Solution</summary>
 
-```console
-root@practice-worker:~# id cks-dev
+**Command**
+
+```bash
+id cks-dev
+```
+
+**Result**
+
+```text
 uid=1000(cks-dev) gid=1000(cks-dev) groups=1000(cks-dev),27(sudo)
-root@practice-worker:~# gpasswd -d cks-dev sudo
+```
+
+**Command**
+
+```bash
+gpasswd -d cks-dev sudo
+```
+
+**Result**
+
+```text
 Removing user cks-dev from group sudo
-root@practice-worker:~# grep -rl cks-dev /etc/sudoers /etc/sudoers.d/
+```
+
+**Command**
+
+```bash
+grep -rl cks-dev /etc/sudoers /etc/sudoers.d/
+```
+
+**Result**
+
+```text
 /etc/sudoers.d/cks-dev
-root@practice-worker:~# rm /etc/sudoers.d/cks-dev
-root@practice-worker:~# passwd -l old-admin
+```
+
+**Command**
+
+```bash
+rm /etc/sudoers.d/cks-dev
+```
+
+**Result**
+
+```text
+No output.
+```
+
+**Command**
+
+```bash
+passwd -l old-admin
+```
+
+**Result**
+
+```text
 passwd: password changed.
-root@practice-worker:~# sudo -l -U cks-dev
+```
+
+**Command**
+
+```bash
+sudo -l -U cks-dev
+```
+
+**Result**
+
+```text
 User cks-dev is not allowed to run sudo on practice-worker.
-root@practice-worker:~# passwd -S old-admin
+```
+
+**Command**
+
+```bash
+passwd -S old-admin
+```
+
+**Result**
+
+```text
 old-admin L 2026-11-14 0 99999 7 -1
 ```
 
@@ -237,8 +374,15 @@ The `grep` finds the second grant, a `NOPASSWD:ALL` line in `/etc/sudoers.d/cks-
 
 </details>
 
-```console
-$ ./lab.sh task check 4.3.2
+**Command**
+
+```bash
+./lab.sh task check 4.3.2
+```
+
+**Result**
+
+```text
 == check task 4.3.2
   PASS  cks-dev is no longer in the sudo group
   PASS  sudo grants cks-dev nothing
@@ -251,8 +395,15 @@ $ ./lab.sh task check 4.3.2
 
 **Time budget:** 6 minutes. **Hosts:** `practice-control-plane`, and `practice-worker` to test.
 
-```console
-$ ./lab.sh task setup 4.3.3
+**Command**
+
+```bash
+./lab.sh task setup 4.3.3
+```
+
+**Result**
+
+```text
 == setup task 4.3.3
     - --enable-admission-plugins=AlwaysAdmit
 ```
@@ -261,10 +412,27 @@ $ ./lab.sh task setup 4.3.3
 
 First test with the kubelet's own credentials on `practice-worker`, to see what a stolen node identity gets today:
 
-```console
-root@practice-worker:~# kubectl --kubeconfig /etc/kubernetes/kubelet.conf label node practice-worker node-restriction.kubernetes.io/practice=1
+**Command**
+
+```bash
+kubectl --kubeconfig /etc/kubernetes/kubelet.conf label node practice-worker node-restriction.kubernetes.io/practice=1
+```
+
+**Result**
+
+```text
 node/practice-worker labeled
-root@practice-worker:~# kubectl --kubeconfig /etc/kubernetes/kubelet.conf label node practice-worker node-restriction.kubernetes.io/practice-
+```
+
+**Command**
+
+```bash
+kubectl --kubeconfig /etc/kubernetes/kubelet.conf label node practice-worker node-restriction.kubernetes.io/practice-
+```
+
+**Result**
+
+```text
 node/practice-worker unlabeled
 ```
 
@@ -273,11 +441,40 @@ node/practice-worker unlabeled
 
 Then fix the API server's admission plugins on `practice-control-plane`:
 
-```console
-root@practice-control-plane:~# grep admission-plugins /etc/kubernetes/manifests/kube-apiserver.yaml
+**Command**
+
+```bash
+grep admission-plugins /etc/kubernetes/manifests/kube-apiserver.yaml
+```
+
+**Result**
+
+```text
     - --enable-admission-plugins=AlwaysAdmit
-root@practice-control-plane:~# cp /etc/kubernetes/manifests/kube-apiserver.yaml /root/
-root@practice-control-plane:~# vim /etc/kubernetes/manifests/kube-apiserver.yaml
+```
+
+**Command**
+
+```bash
+cp /etc/kubernetes/manifests/kube-apiserver.yaml /root/
+```
+
+**Result**
+
+```text
+No output.
+```
+
+**Command**
+
+```bash
+vim /etc/kubernetes/manifests/kube-apiserver.yaml
+```
+
+**Result**
+
+```text
+No output.
 ```
 
 The transcript leaves out the editor session.
@@ -292,8 +489,15 @@ Change the line to this value:
 
 </details>
 
-```console
-$ ./lab.sh task check 4.3.3
+**Command**
+
+```bash
+./lab.sh task check 4.3.3
+```
+
+**Result**
+
+```text
 == check task 4.3.3
   PASS  the API server enables NodeRestriction
   PASS  the API server no longer enables AlwaysAdmit
@@ -308,8 +512,15 @@ In the test run, the third check passed even before the fix, for the reason the 
 
 **Time budget:** 5 minutes. **Host:** `practice-worker`.
 
-```console
-$ ./lab.sh task setup 4.3.4
+**Command**
+
+```bash
+./lab.sh task setup 4.3.4
+```
+
+**Result**
+
+```text
 == setup task 4.3.4
 LISTEN 0      5                  *:4444             *:*    users:(("sysmond",pid=71147,fd=5))    
 ```
@@ -319,12 +530,39 @@ LISTEN 0      5                  *:4444             *:*    users:(("sysmond",pid
 <details>
 <summary>Solution</summary>
 
-```console
-root@practice-worker:~# ss -tlnp | grep ':4444 '
+**Command**
+
+```bash
+ss -tlnp | grep ':4444 '
+```
+
+**Result**
+
+```text
 LISTEN 0      5                  *:4444             *:*    users:(("sysmond",pid=71147,fd=5))    
-root@practice-worker:~# ls -l /proc/<pid>/exe
+```
+
+**Command**
+
+```bash
+ls -l /proc/<pid>/exe
+```
+
+**Result**
+
+```text
 lrwxrwxrwx 1 root root 0 Nov 14 23:49 /proc/71147/exe -> /usr/local/lib/.sysmon/sysmond
-root@practice-worker:~# systemctl status <pid> | head -1
+```
+
+**Command**
+
+```bash
+systemctl status <pid> | head -1
+```
+
+**Result**
+
+```text
 ● sysmon.service - System monitor agent
 ```
 
@@ -332,20 +570,67 @@ The transcript ran the last two commands with the PID that `ss` printed.
 
 In the test run, `ss` showed `users:(("sysmond",pid=33256,fd=5))`, the link pointed to `/usr/local/lib/.sysmon/sysmond`, and `systemctl status` named `sysmon.service`. The unit file shows what it does, `sysmond TCP-LISTEN:4444,fork,reuseaddr EXEC:/bin/sh`, which is a copy of `socat` handing a root shell to anybody who connects. `dpkg -S /usr/local/lib/.sysmon/sysmond` finds no package, and that is the giveaway.
 
-```console
-root@practice-worker:~# systemctl disable --now sysmon
+**Command**
+
+```bash
+systemctl disable --now sysmon
+```
+
+**Result**
+
+```text
 Removed "/etc/systemd/system/multi-user.target.wants/sysmon.service".
-root@practice-worker:~# rm /etc/systemd/system/sysmon.service
-root@practice-worker:~# systemctl daemon-reload
-root@practice-worker:~# rm -rf /usr/local/lib/.sysmon
+```
+
+**Command**
+
+```bash
+rm /etc/systemd/system/sysmon.service
+```
+
+**Result**
+
+```text
+No output.
+```
+
+**Command**
+
+```bash
+systemctl daemon-reload
+```
+
+**Result**
+
+```text
+No output.
+```
+
+**Command**
+
+```bash
+rm -rf /usr/local/lib/.sysmon
+```
+
+**Result**
+
+```text
+No output.
 ```
 
 Kill only the process, and `Restart=always` starts it again a moment later. Delete only the binary, and the next boot fails to start it, but the unit stays behind as a clue for the next attacker. So remove all three: the process, the unit and the binary.
 
 </details>
 
-```console
-$ ./lab.sh task check 4.3.4
+**Command**
+
+```bash
+./lab.sh task check 4.3.4
+```
+
+**Result**
+
+```text
 == check task 4.3.4
   PASS  nothing listens on TCP port 4444
   PASS  systemd knows no sysmon unit any more
@@ -358,8 +643,15 @@ $ ./lab.sh task check 4.3.4
 
 **Time budget:** 4 minutes. **Host:** `practice-worker`.
 
-```console
-$ ./lab.sh task setup 4.3.5
+**Command**
+
+```bash
+./lab.sh task setup 4.3.5
+```
+
+**Result**
+
+```text
 == setup task 4.3.5
 permitrootlogin yes
 passwordauthentication yes
@@ -372,20 +664,55 @@ passwordauthentication yes
 
 Ask sshd what it uses before you edit anything, then find where each value comes from:
 
-```console
-root@practice-worker:~# sshd -T | grep -E '^(permitrootlogin|passwordauthentication) '
+**Command**
+
+```bash
+sshd -T | grep -E '^(permitrootlogin|passwordauthentication) '
+```
+
+**Result**
+
+```text
 permitrootlogin yes
 passwordauthentication yes
-root@practice-worker:~# grep -rnE '^(PermitRootLogin|PasswordAuthentication)' /etc/ssh/sshd_config /etc/ssh/sshd_config.d/
+```
+
+**Command**
+
+```bash
+grep -rnE '^(PermitRootLogin|PasswordAuthentication)' /etc/ssh/sshd_config /etc/ssh/sshd_config.d/
+```
+
+**Result**
+
+```text
 /etc/ssh/sshd_config.d/10-legacy.conf:1:PermitRootLogin yes
 /etc/ssh/sshd_config.d/10-legacy.conf:2:PasswordAuthentication yes
 ```
 
 In the test run, both lines came from `/etc/ssh/sshd_config.d/10-legacy.conf`. Change them there to `PermitRootLogin no` and `PasswordAuthentication no`, then test the syntax and restart the service:
 
-```console
-root@practice-worker:~# sshd -t && systemctl restart ssh
-root@practice-worker:~# sshd -T | grep -E '^(permitrootlogin|passwordauthentication) '
+**Command**
+
+```bash
+sshd -t && systemctl restart ssh
+```
+
+**Result**
+
+```text
+No output.
+```
+
+**Command**
+
+```bash
+sshd -T | grep -E '^(permitrootlogin|passwordauthentication) '
+```
+
+**Result**
+
+```text
 permitrootlogin no
 passwordauthentication no
 ```
@@ -394,8 +721,15 @@ passwordauthentication no
 
 </details>
 
-```console
-$ ./lab.sh task check 4.3.5
+**Command**
+
+```bash
+./lab.sh task check 4.3.5
+```
+
+**Result**
+
+```text
 == check task 4.3.5
   PASS  sshd's effective config says permitrootlogin no
   PASS  sshd's effective config says passwordauthentication no
@@ -407,8 +741,15 @@ $ ./lab.sh task check 4.3.5
 
 **Time budget:** 4 minutes. **Host:** `practice-worker`.
 
-```console
-$ ./lab.sh task setup 4.3.6
+**Command**
+
+```bash
+./lab.sh task setup 4.3.6
+```
+
+**Result**
+
+```text
 == setup task 4.3.6
   kubectl auth can-i "*" "*" as cks-ops on practice-worker: yes
 ```
@@ -422,20 +763,56 @@ The setup shows what the leak gives away, which in the test run was `kubectl aut
 
 An admin kubeconfig embeds its certificate as `client-certificate-data`, while the kubelet's own file points to a certificate file instead, so a search for the embedded form finds exactly the copies:
 
-```console
-root@practice-worker:~# grep -rlsE 'client-certificate-data' /home /root /var/backups /tmp /etc
+**Command**
+
+```bash
+grep -rlsE 'client-certificate-data' /home /root /var/backups /tmp /etc
+```
+
+**Result**
+
+```text
 /home/cks-ops/.kube/config
 /var/backups/k8s/admin.conf.bak
-root@practice-worker:~# rm /home/cks-ops/.kube/config /var/backups/k8s/admin.conf.bak
-root@practice-worker:~# chmod 600 /etc/kubernetes/kubelet.conf && chown root:root /etc/kubernetes/kubelet.conf
+```
+
+**Command**
+
+```bash
+rm /home/cks-ops/.kube/config /var/backups/k8s/admin.conf.bak
+```
+
+**Result**
+
+```text
+No output.
+```
+
+**Command**
+
+```bash
+chmod 600 /etc/kubernetes/kubelet.conf && chown root:root /etc/kubernetes/kubelet.conf
+```
+
+**Result**
+
+```text
+No output.
 ```
 
 In the test run, the search found `/home/cks-ops/.kube/config` and `/var/backups/k8s/admin.conf.bak`. The theory explains why deleting the files is only the first half of a real response, because the certificate inside stays valid until it expires.
 
 </details>
 
-```console
-$ ./lab.sh task check 4.3.6
+**Command**
+
+```bash
+./lab.sh task check 4.3.6
+```
+
+**Result**
+
+```text
 == check task 4.3.6
   PASS  no file on practice-worker holds the admin client certificate any more
   PASS  user cks-ops still exists

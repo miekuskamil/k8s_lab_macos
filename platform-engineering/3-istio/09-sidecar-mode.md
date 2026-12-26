@@ -94,8 +94,15 @@ Ambient swaps these problems for different ones. ztunnel runs once per node, so 
 
 ### 1. Create a sidecar namespace
 
-```console
-$ cat platform-engineering/manifests/3.9-sidecar-namespace.yaml
+**Command**
+
+```bash
+cat platform-engineering/manifests/3.9-sidecar-namespace.yaml
+```
+
+**Result**
+
+```yaml
 # A namespace that uses classic sidecar injection, next to the ambient "shop" namespace.
 # It has no Pod Security "baseline" label: the injected istio-init container needs the
 # NET_ADMIN and NET_RAW capabilities to set up traffic redirection, and baseline forbids them.
@@ -106,9 +113,18 @@ metadata:
   labels:
     istio-injection: enabled
     app.kubernetes.io/part-of: istio-course
+```
 
-$ kubectl apply -f platform-engineering/manifests/3.9-sidecar-namespace.yaml -f platform-engineering/manifests/3.9-sidecar-apps.yaml \
+**Command**
+
+```bash
+kubectl apply -f platform-engineering/manifests/3.9-sidecar-namespace.yaml -f platform-engineering/manifests/3.9-sidecar-apps.yaml \
   -f platform-engineering/manifests/3.9-sidecar-podmonitor.yaml
+```
+
+**Result**
+
+```text
 namespace/course-sidecar created
 serviceaccount/httpbin created
 serviceaccount/client created
@@ -116,11 +132,29 @@ deployment.apps/httpbin created
 service/httpbin created
 deployment.apps/client created
 podmonitor.monitoring.coreos.com/sidecars created
+```
 
-$ kubectl -n course-sidecar rollout status deploy/httpbin
+**Command**
+
+```bash
+kubectl -n course-sidecar rollout status deploy/httpbin
+```
+
+**Result**
+
+```text
 deployment "httpbin" successfully rolled out
+```
 
-$ kubectl -n course-sidecar get pods
+**Command**
+
+```bash
+kubectl -n course-sidecar get pods
+```
+
+**Result**
+
+```text
 NAME                      READY   STATUS    RESTARTS   AGE
 client-588f9f56c-tpkqr    2/2     Running   0          8s
 httpbin-fb884c77d-68bvw   2/2     Running   0          8s
@@ -130,9 +164,16 @@ httpbin-fb884c77d-68bvw   2/2     Running   0          8s
 
 The PodMonitor asks Prometheus to scrape the sidecars, because by default the lab scrapes only the gateway, the waypoint and ztunnel, so without it no sidecar metric reaches Grafana or Kiali. Prometheus needs a few minutes to load it, which is why you apply it now, long before the questions at the end.
 
-```console
-$ kubectl -n course-sidecar get pod -l app=httpbin \
+**Command**
+
+```bash
+kubectl -n course-sidecar get pod -l app=httpbin \
   -o jsonpath='{range .items[0].spec.initContainers[*]}init: {.name}{"\n"}{end}{range .items[0].spec.containers[*]}container: {.name}{"\n"}{end}'
+```
+
+**Result**
+
+```text
 init: istio-init
 container: httpbin
 container: istio-proxy
@@ -142,8 +183,15 @@ container: istio-proxy
 
 ### 2. Look at the proxies
 
-```console
-$ istioctl proxy-status
+**Command**
+
+```bash
+istioctl proxy-status
+```
+
+**Result**
+
+```text
 NAME                                                 CLUSTER        ISTIOD                    VERSION     SUBSCRIBED TYPES
 client-588f9f56c-tpkqr.course-sidecar                Kubernetes     istiod-5c5bf76f-gtmzl     1.24.2      4 (CDS,LDS,EDS,RDS)
 httpbin-fb884c77d-68bvw.course-sidecar               Kubernetes     istiod-5c5bf76f-gtmzl     1.24.2      4 (CDS,LDS,EDS,RDS)
@@ -158,8 +206,15 @@ ztunnel-htqw5.istio-system                           Kubernetes     istiod-5c5bf
 - The waypoint takes `WDS` instead of `RDS`, because it carries its routes inside its listeners and reads workload data like ztunnel does.
 - ztunnel receives `WADS, WDS`, which stand for workloads and addresses, a much smaller protocol made for ztunnel.
 
-```console
-$ istioctl x describe pod $(kubectl -n course-sidecar get pod -l app=httpbin -o jsonpath='{.items[0].metadata.name}').course-sidecar
+**Command**
+
+```bash
+istioctl x describe pod $(kubectl -n course-sidecar get pod -l app=httpbin -o jsonpath='{.items[0].metadata.name}').course-sidecar
+```
+
+**Result**
+
+```text
 Pod: httpbin-fb884c77d-68bvw.course-sidecar
    Pod Revision: default
    Pod Ports: 8080 (httpbin), 15090 (istio-proxy)
@@ -176,8 +231,15 @@ Skipping Gateway information (no ingress gateway pods)
 
 ### 3. mTLS identity, seen by the app
 
-```console
-$ kubectl -n course-sidecar exec deploy/client -c curl -- curl -s http://httpbin:8000/headers
+**Command**
+
+```bash
+kubectl -n course-sidecar exec deploy/client -c curl -- curl -s http://httpbin:8000/headers
+```
+
+**Result**
+
+```text
 {
   "headers": {
     "Accept": [
@@ -212,26 +274,67 @@ $ kubectl -n course-sidecar exec deploy/client -c curl -- curl -s http://httpbin
 
 ### 4. PERMISSIVE, then STRICT
 
-```console
-$ kubectl apply -f platform-engineering/manifests/3.2-outside-client.yaml
+**Command**
+
+```bash
+kubectl apply -f platform-engineering/manifests/3.2-outside-client.yaml
+```
+
+**Result**
+
+```text
 namespace/course-outside unchanged
 deployment.apps/client unchanged
+```
 
-$ kubectl -n course-outside exec deploy/client -- curl -s -o /dev/null -w "%{http_code}\n" http://httpbin.course-sidecar:8000/status/200
+**Command**
+
+```bash
+kubectl -n course-outside exec deploy/client -- curl -s -o /dev/null -w "%{http_code}\n" http://httpbin.course-sidecar:8000/status/200
+```
+
+**Result**
+
+```text
 200
 ```
 
 **What you should see.** `200`, because PERMISSIVE, the default for sidecars, lets a plaintext client from outside the mesh in. If you kept `course-outside` from module 3.2, `kubectl apply` reports `unchanged`.
 
-```console
-$ kubectl apply -f platform-engineering/manifests/3.9-sidecar-strict-mtls.yaml
-peerauthentication.security.istio.io/default created
+**Command**
 
-$ kubectl -n course-outside exec deploy/client -- curl -s -m 5 -o /dev/null -w "%{http_code}\n" http://httpbin.course-sidecar:8000/status/200
+```bash
+kubectl apply -f platform-engineering/manifests/3.9-sidecar-strict-mtls.yaml
+```
+
+**Result**
+
+```text
+peerauthentication.security.istio.io/default created
+```
+
+**Command**
+
+```bash
+kubectl -n course-outside exec deploy/client -- curl -s -m 5 -o /dev/null -w "%{http_code}\n" http://httpbin.course-sidecar:8000/status/200
+```
+
+**Result**
+
+```text
 000
 command terminated with exit code 56
+```
 
-$ kubectl -n course-sidecar exec deploy/client -c curl -- curl -s -o /dev/null -w "%{http_code}\n" http://httpbin:8000/status/200
+**Command**
+
+```bash
+kubectl -n course-sidecar exec deploy/client -c curl -- curl -s -o /dev/null -w "%{http_code}\n" http://httpbin:8000/status/200
+```
+
+**Result**
+
+```text
 200
 ```
 
@@ -241,15 +344,41 @@ $ kubectl -n course-sidecar exec deploy/client -c curl -- curl -s -o /dev/null -
 
 `/unstable?failure_rate=0.5` fails half of the time.
 
-```console
-$ kubectl -n course-sidecar exec deploy/client -c curl -- sh -c 'ok=0; for i in $(seq 1 40); do c=$(curl -s -o /dev/null -w "%{http_code}" "http://httpbin:8000/unstable?failure_rate=0.5"); [ "$c" = 200 ] && ok=$((ok+1)); done; echo "$ok of 40"'
-17 of 40
+**Command**
 
-$ kubectl apply -f platform-engineering/manifests/3.9-sidecar-retries.yaml
+```bash
+kubectl -n course-sidecar exec deploy/client -c curl -- sh -c 'ok=0; for i in $(seq 1 40); do c=$(curl -s -o /dev/null -w "%{http_code}" "http://httpbin:8000/unstable?failure_rate=0.5"); [ "$c" = 200 ] && ok=$((ok+1)); done; echo "$ok of 40"'
+```
+
+**Result**
+
+```text
+17 of 40
+```
+
+**Command**
+
+```bash
+kubectl apply -f platform-engineering/manifests/3.9-sidecar-retries.yaml
+```
+
+**Result**
+
+```text
 virtualservice.networking.istio.io/httpbin created
 
 # run the same loop again
-$ kubectl -n course-sidecar exec deploy/client -c curl -- sh -c 'ok=0; for i in $(seq 1 40); do c=$(curl -s -o /dev/null -w "%{http_code}" "http://httpbin:8000/unstable?failure_rate=0.5"); [ "$c" = 200 ] && ok=$((ok+1)); done; echo "$ok of 40"'
+```
+
+**Command**
+
+```bash
+kubectl -n course-sidecar exec deploy/client -c curl -- sh -c 'ok=0; for i in $(seq 1 40); do c=$(curl -s -o /dev/null -w "%{http_code}" "http://httpbin:8000/unstable?failure_rate=0.5"); [ "$c" = 200 ] && ok=$((ok+1)); done; echo "$ok of 40"'
+```
+
+**Result**
+
+```text
 38 of 40
 ```
 
@@ -257,14 +386,39 @@ $ kubectl -n course-sidecar exec deploy/client -c curl -- sh -c 'ok=0; for i in 
 
 ### 6. Fault injection on the client side
 
-```console
-$ kubectl apply -f platform-engineering/manifests/3.9-sidecar-fault.yaml
+**Command**
+
+```bash
+kubectl apply -f platform-engineering/manifests/3.9-sidecar-fault.yaml
+```
+
+**Result**
+
+```text
 virtualservice.networking.istio.io/httpbin configured
+```
 
-$ kubectl -n course-sidecar exec deploy/client -c curl -- curl -s -o /dev/null -w "%{http_code} in %{time_total}s\n" http://httpbin:8000/status/200
+**Command**
+
+```bash
+kubectl -n course-sidecar exec deploy/client -c curl -- curl -s -o /dev/null -w "%{http_code} in %{time_total}s\n" http://httpbin:8000/status/200
+```
+
+**Result**
+
+```text
 200 in 2.004833s
+```
 
-$ kubectl -n course-sidecar delete virtualservice httpbin
+**Command**
+
+```bash
+kubectl -n course-sidecar delete virtualservice httpbin
+```
+
+**Result**
+
+```text
 virtualservice.networking.istio.io "httpbin" deleted
 ```
 
@@ -278,18 +432,43 @@ httpbin answered at once, so the two seconds came from the client's own sidecar 
 
 ### 7. Compare the memory
 
-```console
-$ kubectl top pod -n course-sidecar --containers
+**Command**
+
+```bash
+kubectl top pod -n course-sidecar --containers
+```
+
+**Result**
+
+```text
 POD                       NAME          CPU(cores)   MEMORY(bytes)
 client-588f9f56c-tpkqr    curl          11m          0Mi
 client-588f9f56c-tpkqr    istio-proxy   6m           35Mi
 httpbin-fb884c77d-68bvw   httpbin       1m           5Mi
 httpbin-fb884c77d-68bvw   istio-proxy   5m           38Mi
+```
 
-$ kubectl top pod -n istio-system | grep ztunnel
+**Command**
+
+```bash
+kubectl top pod -n istio-system | grep ztunnel
+```
+
+**Result**
+
+```text
 ztunnel-htqw5            5m           16Mi
+```
 
-$ kubectl top pod -n shop | grep waypoint
+**Command**
+
+```bash
+kubectl top pod -n shop | grep waypoint
+```
+
+**Result**
+
+```text
 waypoint-b9b76876f-hph5z        2m           37Mi
 ```
 
@@ -297,11 +476,27 @@ waypoint-b9b76876f-hph5z        2m           37Mi
 
 ### 8. Cross-mode traffic
 
-```console
-$ kubectl -n course-sidecar exec deploy/client -c curl -- curl -s -o /dev/null -w "frontend %{http_code}\n" http://frontend.shop:3000/healthz
-frontend 200
+**Command**
 
-$ kubectl -n course-sidecar exec deploy/client -c curl -- curl -s -w " backend %{http_code}\n" http://backend.shop:8000/api/version
+```bash
+kubectl -n course-sidecar exec deploy/client -c curl -- curl -s -o /dev/null -w "frontend %{http_code}\n" http://frontend.shop:3000/healthz
+```
+
+**Result**
+
+```text
+frontend 200
+```
+
+**Command**
+
+```bash
+kubectl -n course-sidecar exec deploy/client -c curl -- curl -s -w " backend %{http_code}\n" http://backend.shop:8000/api/version
+```
+
+**Result**
+
+```text
 upstream connect error or disconnect/reset before headers. reset reason: connection termination backend 503
 ```
 
@@ -349,15 +544,31 @@ Module 3.3 explains why that policy exists.
 
 ## Clean up
 
-```console
-$ ./platform-engineering/reset.sh          # removes the VirtualService and PeerAuthentication
+**Command**
+
+```bash
+./platform-engineering/reset.sh          # removes the VirtualService and PeerAuthentication
+```
+
+**Result**
+
+```text
 Removing course rules from the shop namespace
 Applying the baseline Istio config from manifests/istio
 Turning off the backend experiment settings
 Asking ArgoCD to sync istio-config from Git
 Done. Baseline: 100% of backend traffic to v1, no faults, no extra rules.
+```
 
-$ ./platform-engineering/reset.sh --all    # also deletes course-sidecar (with its PodMonitor) and course-outside
+**Command**
+
+```bash
+./platform-engineering/reset.sh --all    # also deletes course-sidecar (with its PodMonitor) and course-outside
+```
+
+**Result**
+
+```text
 Removing course rules from the shop namespace
 Applying the baseline Istio config from manifests/istio
 Turning off the backend experiment settings
