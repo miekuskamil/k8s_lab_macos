@@ -6,9 +6,9 @@
 
 **You need:** Open the toolbox from the repository folder. It includes the `docker` command and connects it to your lab's Docker host, so run all commands in this module there. The first time, Docker downloads `alpine:3.22.2` (about 4 MB) and `nginx:1.28.0-alpine` (about 21 MB).
 
-Every platform in this course runs applications in containers, from the local k3d lab to cloud clusters. When something goes wrong, the cause often sits at the container level: a process ignores its stop signal, a file disappears after a restart, or a memory limit stops the app.
+Containers run applications throughout this course, from the local k3d lab to cloud clusters. When an app behaves unexpectedly, it helps to know what the container boundary does and does not isolate.
 
-This module shows what a container is by inspecting one on your own machine. You will start a container, find its process on the Docker host, inspect the kernel features that isolate it, and explore the image it uses. Those ideas will help with later modules on image builds, networking, and security.
+In this module, you will start a container, find its process on the Docker host, inspect its isolation and resource limits, and see how its image stores files. These are the same building blocks used in later modules on image builds, networking, and security.
 
 Time: about 40 minutes. Adds two small containers, under 20 MiB together.
 
@@ -27,32 +27,33 @@ Done. No course containers, networks or volumes are left.
 
 ## Concept: a container is an isolated process
 
-A program on a shared server could see other processes, network interfaces, and files, and use memory without a limit. That creates risk when one machine runs several applications: a bug in one app might expose another app's files or consume the memory it needs. Virtual machines provide isolation by running a separate operating system for each app, but each VM needs its own kernel and memory.
+A container is not a small virtual machine. It is a regular Linux process that runs with a restricted view of the system and limits on some of the resources it can use. Linux provides two different tools for this:
 
-A container uses features in the Linux kernel that is already running. **Namespaces** give a process a separate view of a resource. For example, a PID namespace gives the process its own process list, where it appears as process 1. A network namespace gives it its own network interfaces. **Control groups**, or cgroups, let the kernel enforce limits on resources such as memory and CPU.
+- **Namespaces** change what the process can see. A PID namespace gives it a separate process list, where it can appear as PID 1. A network namespace gives it separate network interfaces. A mount namespace gives it a separate filesystem view, and a UTS namespace gives it its own hostname.
+- **Control groups**, or **cgroups**, limit what the process can use, such as memory, CPU time, or the number of processes. Step 4 reads the limits from the cgroup files.
 
-So a container is an ordinary process running with selected namespaces and a cgroup. Think of several tenants sharing one building: they share its structure, but each has a separate front door and an electricity meter. In the lab, the namespaces separate what the process can see, while the cgroup limits what it can use.
+These do different jobs: namespaces shape the process's view; cgroups set its resource budget. The lab will let you observe both. Docker can see nginx's process on the host, while nginx sees itself as PID 1. A memory limit, by contrast, does not hide memory from the process; it lets the kernel enforce a ceiling on what it uses.
 
-Containers don't boot a separate operating system, so they usually start quickly and share the Docker host's Linux kernel. On a Mac, OrbStack runs a small Linux VM because macOS doesn't provide a Linux kernel. Docker runs inside that VM. On a Linux machine, Docker uses the machine's Linux kernel directly. In both setups, the toolbox sends Docker commands through the Docker socket, and the containers run on the Docker host.
+Containers do not boot a separate operating system. They share the Docker host's Linux kernel, which is why they start quickly and use less memory than a virtual machine. It also means containers on the same host rely on the same kernel. On a Mac, OrbStack supplies that Linux kernel in a small VM because macOS does not have a Linux kernel. On a Linux machine, Docker uses the machine's kernel directly. In both cases, the toolbox sends commands through the Docker socket to Docker on the host.
 
 ![A container is a process on the Docker host, started by runc with its own namespaces and a cgroup](../../docs/diagrams/chapters/0.1-container-anatomy.svg)
 
-The diagram follows one `docker run`:
+The diagram follows one `docker run` from the toolbox to the process that runs:
 
 1. The `docker` command in the toolbox sends the request as an API call through the Docker socket to `dockerd` on the Docker host.
-2. dockerd hands the container to containerd, which manages the containers' lifecycles.
-3. containerd starts runc, which asks the kernel for new namespaces and a cgroup, and prepares the image's files as the new root filesystem.
-4. runc starts the image's command inside that fence and exits, so the app is now an ordinary process of the Docker host, child of a small containerd shim.
+2. `dockerd` asks `containerd` to manage the container's lifecycle.
+3. `containerd` starts `runc`. The runtime asks the kernel to create the namespaces and cgroup, then prepares the image's files as the process's root filesystem.
+4. `runc` starts the image's command with those namespaces and limits. It then exits; the application keeps running as a host process watched by a small `containerd` shim.
 
-That is why step 3 finds nginx in the Docker host's process list. It has a normal host process ID, even though its view of processes inside the container is isolated.
+That is why step 3 can find nginx in the Docker host's process list. It is a real host process, but the PID namespace gives it a different process ID inside the container.
 
 ## Concept: an image is built from read-only layers
 
-A container needs files such as a shell, libraries, and the application. Docker stores image files in layers so it doesn't need a full copy for every container. Each layer records a set of file changes, such as unpacking Alpine Linux or installing nginx. Docker identifies each layer by a SHA-256 hash of its contents. An image combines an ordered set of layers with settings such as the command to run and the ports to use.
+An **image** is the packaged filesystem and settings Docker uses to start a container. Its filesystem is stored in read-only **layers**. A layer records changes, such as adding Alpine's base files or installing nginx. Images can share unchanged layers instead of storing another full copy.
 
-When Docker starts a container, an overlay filesystem combines the image's read-only layers and adds a writable layer for that container. If the container changes a file, Docker copies that file into the writable layer before changing it. This is called **copy-on-write**. The image stays unchanged, and containers from the same image can share its layers.
+When Docker starts a container, it combines the image's read-only layers with a writable layer belonging to that container. New files go into the writable layer. When a process changes a file from an image layer, the filesystem copies that file into the writable layer first; this is called **copy-on-write**. The image itself stays unchanged.
 
-The writable layer belongs to that one container. Remove the container, and Docker removes the layer too. A new container gets an empty layer, so files written by the old container are gone. Module 0.4 shows how to keep data outside a container's writable layer.
+In step 5, you create `hello.txt` inside nginx's container and see it in the writable layer. Removing that container removes its writable layer too. A replacement container starts with a fresh one, so `hello.txt` is gone. That is why container files are not a place to keep data you need to survive replacement. Module 0.4 covers volumes for persistent data.
 
 ![An image is read-only layers; each container adds a thin writable layer on top](../../docs/diagrams/chapters/0.1-image-layers.svg)
 
@@ -63,117 +64,106 @@ Read the diagram from the bottom up:
 3. The image's settings record the command, `nginx -g daemon off;`, and the port, 80.
 4. Each container adds a writable layer of its own, and `docker diff` lists exactly what changed there.
 
-## The bigger picture: one standard under every platform
+## The bigger picture: the same building blocks in Kubernetes
 
-Docker helped make containers widely used. The Open Container Initiative (OCI) now defines standards for container images and runtimes. Kubernetes uses the same basic Linux isolation features you inspect here. On a Kubernetes node, the kubelet talks to containerd, and containerd uses a runtime such as runc to start containers with namespaces and cgroups.
+Kubernetes uses the same Linux building blocks you inspected here. On a node, the kubelet asks a runtime such as `containerd` to start containers; the runtime still uses namespaces and cgroups to set up each process. The Open Container Initiative (OCI) defines common formats for images and runtimes, so tools from different projects can work together.
 
-A pod groups one or more containers that share a network namespace. Once you understand how a container gets its own view of processes and networking, a pod is easier to understand: it is a Kubernetes unit for running one or more related containers.
+A **pod** groups one or more containers that share a network namespace. That means containers in the same pod share network interfaces and an IP address. The container concepts in this module apply inside a pod too.
 
-Container isolation continues to improve without changing the basic process model. Rootless containers run the engine without host root privileges. gVisor and Kata Containers add another isolation layer for workloads that need it. User namespaces map container users to different host user IDs, so container root can map to an unprivileged host user. Module 0.6 tests the options supported by your Docker host.
+This shared-kernel model has trade-offs. Module 0.6 looks at ways to limit what a container process can do on its host. Those controls add protection, but they do not give each container its own kernel.
 
 ## Why this way
 
-**Why do containers share the host's kernel instead of booting their own?** Sharing the kernel avoids starting a separate operating system for each app, which makes containers quick to start and uses less memory. The trade-off is that all containers rely on the same kernel, so module 0.6 looks at ways to reduce the privileges each container receives.
+**Why share the host's kernel instead of booting a separate one?** A shared kernel avoids starting an operating system for every app, so containers start quickly and use less memory than VMs. The trade-off is that containers on the same host rely on the same kernel. Module 0.6 looks at ways to limit the access each container gets.
 
-**Why does a removed container lose its files?** Its writable layer is removed with it. Containers are designed to be replaceable: build a corrected image or start a replacement container, and store important data in a volume rather than the writable layer.
+**Why does a removed container lose its files?** Its writable layer belongs to that container, so Docker removes the layer with it. Build a new image for application changes; put data that must survive replacement in a volume.
 
 **Why does the toolbox reach a published port as `host.docker.internal` instead of `localhost`?** The toolbox is a container with its own network namespace. Inside it, `localhost` refers to the toolbox itself. Your Mac's terminal reaches the same published port through `localhost:8880`.
 
 ## Do it
 
+Each command has its own copyable block. Example outputs are grouped by step; labels in those examples identify which command produced each result. Some values, such as container IDs and stop times, can differ on your machine.
+
 ### 1. Run a container and compare it with the toolbox
+
+Run the first command to inspect an Alpine container. Then run the next two commands in the toolbox, one at a time, to compare its operating system and kernel.
 
 ```bash
 docker run --rm alpine:3.22.2 sh -c 'head -1 /etc/os-release; uname -r; hostname; ps'
-```
-
-Expected output:
-
-```text
-NAME="Alpine Linux"
-7.2.12-orbstack-00394-gbecdd6130068
-cc8bb52b146d
-PID   USER     TIME  COMMAND
-    1 root      0:00 ps
 ```
 
 ```bash
 head -1 /etc/os-release
 ```
 
-Expected output:
-
-```text
-PRETTY_NAME="Debian GNU/Linux 13 (trixie)"
-```
-
 ```bash
 uname -r
 ```
 
-Expected output:
+Example output:
 
 ```text
+Container:
+NAME="Alpine Linux"
+7.2.12-orbstack-00394-gbecdd6130068
+cc8bb52b146d
+PID   USER     TIME  COMMAND
+    1 root      0:00 ps
+
+Toolbox operating system:
+PRETTY_NAME="Debian GNU/Linux 13 (trixie)"
+
+Toolbox kernel:
 7.2.12-orbstack-00394-gbecdd6130068
 ```
 
-**What you should see.** The container reports Alpine Linux; the toolbox reports Debian. Each has its own filesystem, but both show the same Linux kernel because they share the Docker host's kernel. On a Mac, that kernel belongs to OrbStack's Linux VM. On Linux, it belongs to the machine.
-
-The container gets a random hostname, and its own PID namespace. That is why `ps` shows only one process: `ps` itself, with PID 1. The `--rm` flag removes the container after the command finishes.
+**What this shows.** The `/etc/os-release` file comes from each environment's filesystem, so it reports Alpine in the container and Debian in the toolbox. Both `uname` commands report the same kernel version because the environments share the Docker host's Linux kernel. In the container, `hostname` prints a container-specific name and `ps` sees only `ps` itself as PID 1. Those are signs of its own hostname and PID namespace. The `--rm` flag removes the container when the command finishes.
 
 ### 2. A container that keeps running
 
+Start nginx, check its port mapping, request its page, then read the container's logs. Run each command separately.
+
 ```bash
 docker run -d --name course-web -p 8880:80 nginx:1.28.0-alpine
-```
-
-Expected output:
-
-```text
-ec37e0be88620b4747ccff96e5d199af3a1b0adcb55751fe0625d09dc52d0090
 ```
 
 ```bash
 docker ps --filter name=course- --format 'table {{.Names}}\t{{.Image}}\t{{.Status}}\t{{.Ports}}'
 ```
 
-Expected output:
-
-```text
-NAMES        IMAGE                 STATUS                  PORTS
-course-web   nginx:1.28.0-alpine   Up Less than a second   0.0.0.0:8880->80/tcp, :::8880->80/tcp
-```
-
 ```bash
 curl -s --retry 5 --retry-all-errors --retry-delay 1 http://host.docker.internal:8880/ | grep -o '<title>.*</title>'
-```
-
-Expected output:
-
-```text
-<title>Welcome to nginx!</title>
 ```
 
 ```bash
 docker logs course-web 2>&1 | tail -2
 ```
 
-Expected output:
+Example output:
 
 ```text
+docker run:
+ec37e0be88620b4747ccff96e5d199af3a1b0adcb55751fe0625d09dc52d0090
+
+docker ps:
+NAMES        IMAGE                 STATUS                  PORTS
+course-web   nginx:1.28.0-alpine   Up Less than a second   0.0.0.0:8880->80/tcp, :::8880->80/tcp
+
+curl:
+<title>Welcome to nginx!</title>
+
+docker logs:
 2026/11/21 15:30:22 [notice] 1#1: start worker process 43
 192.168.215.1 - - [21/Nov/2026:15:30:22 +0000] "GET / HTTP/1.1" 200 615 "-" "curl/8.14.1" "-"
 ```
 
-**What you should see.** The `-d` flag leaves the container running in the background and prints its ID. The `-p 8880:80` flag maps port 8880 on the Docker host to port 80 in the container. `docker ps` shows that mapping.
-
-The page title confirms nginx answered. Its access log records the same request and shows the Docker network gateway as the source, because Docker forwarded the connection. `docker logs` reads the main process's standard output and error; this nginx image sends its logs there. Module 0.5 traces the network forwarding in more detail.
+**What this shows.** `-d` leaves nginx running in the background. The mapping `8880:80` sends traffic from port 8880 on the Docker host to port 80 in the container. The page title confirms nginx answered. Its access log shows the Docker network gateway as the request's source because Docker forwarded the connection. The nginx image sends its logs to standard output and error, which `docker logs` displays. Module 0.5 traces that forwarding in more detail.
 
 ### 3. Find the container's process on the Docker host
 
-The next command uses a temporary container to inspect processes on the Docker host. `--pid=host` gives it the host's process view, and `--privileged` grants the extra access needed to inspect those processes. Use these flags only for this inspection exercise. The command reaches the Docker host on both Mac and Linux.
+The inspection command uses a temporary container to look at processes on the Docker host. `--pid=host` gives it the host's process view; `--privileged` grants the extra access needed for this inspection. These flags give a container broad host access, so use them only for this local exercise.
 
-First save nginx's host PID in `$PID`, then print it. Run both commands in the same toolbox shell because the next command uses that variable.
+First save nginx's host process ID in `$PID`, then print it. Run both commands in the same toolbox shell because the inspection command uses that variable.
 
 ```bash
 PID=$(docker inspect -f '{{.State.Pid}}' course-web)
@@ -181,12 +171,6 @@ PID=$(docker inspect -f '{{.State.Pid}}' course-web)
 
 ```bash
 echo $PID
-```
-
-Expected output:
-
-```text
-4080567
 ```
 
 ```bash
@@ -197,9 +181,13 @@ docker run --rm --privileged --pid=host alpine:3.22.2 sh -c "
     ls -l /proc/1/ns | awk '/ (net|pid|mnt|uts|user) /{print \$9, \$11}'"
 ```
 
-Expected output:
+Example output:
 
 ```text
+Host PID:
+4080567
+
+Process and namespace IDs:
 4080567 root     nginx: master process nginx -g daemon off;
 namespaces of nginx, then of the host (process 1):
 mnt mnt:[4026533320]
@@ -214,54 +202,50 @@ user user:[4026531837]
 uts uts:[4026532289]
 ```
 
-**What you should see.**
+**What this shows.** `docker inspect` reports nginx's PID from the host's view. The inspection container finds that same process by the host PID, while nginx sees itself as PID 1. It is one process with different IDs in different PID namespaces, not two copies of nginx.
 
-1. `docker inspect` reports nginx's process ID from the Docker host's view. In this test run, that ID is `4080567`. Inside the container, the same process appears as PID 1.
-2. The host's process list identifies that process as `nginx: master process`.
-3. nginx has different `net`, `pid`, `mnt`, and `uts` namespace IDs from host process 1. It therefore has its own network interfaces, process list, files, and hostname.
-4. The `user` namespace ID is the same for both. By default, Docker runs containers in the host's user namespace, so root inside the container is also root on the host. Module 0.6 explores the risk and ways to reduce it.
+The different `net`, `pid`, `mnt`, and `uts` IDs show that nginx has its own network interfaces, process list, files, and hostname. The matching `user` ID shows that this Docker setup has not mapped container users to different host users: root inside the container is also root on the host. That is one reason to avoid giving a container more privileges than it needs. Module 0.6 explores ways to limit those privileges.
 
 ### 4. Put a container in a cgroup with limits
 
+Start a container with limits, read the values Docker wrote to its cgroup, then compare the limits with Docker's usage report.
+
 ```bash
 docker run -d --name course-limited --memory 64m --cpus 0.5 --pids-limit 50 alpine:3.22.2 sleep 600
-```
-
-Expected output:
-
-```text
-a50e39865371b5ffbd406d2a76c4371472e6f2fd366cce1a0c52335ee9210af2
 ```
 
 ```bash
 docker exec course-limited sh -c 'cat /sys/fs/cgroup/memory.max /sys/fs/cgroup/cpu.max /sys/fs/cgroup/pids.max'
 ```
 
-Expected output:
-
-```text
-67108864
-50000 100000
-50
-```
-
 ```bash
 docker stats --no-stream --format 'table {{.Name}}\t{{.CPUPerc}}\t{{.MemUsage}}\t{{.PIDs}}' course-limited course-web
 ```
 
-Expected output:
+Example output:
 
 ```text
+docker run:
+a50e39865371b5ffbd406d2a76c4371472e6f2fd366cce1a0c52335ee9210af2
+
+cgroup values (memory, CPU, process limit):
+67108864
+50000 100000
+50
+
+docker stats:
 NAME             CPU %     MEM USAGE / LIMIT     PIDS
 course-limited   0.00%     1.152MiB / 64MiB      1
 course-web       0.00%     9.543MiB / 11.73GiB   16
 ```
 
-**What you should see.** Docker writes the three limits into the container's cgroup. `67108864` is 64 MiB of memory. `50000 100000` gives the container 50 milliseconds of CPU time in each 100-millisecond period, which is half a CPU. The final value, `50`, limits the number of processes.
+**What this shows.** Docker writes the limits into three cgroup files. `67108864` bytes is 64 MiB. `50000 100000` gives the container 50 milliseconds of CPU time in each 100-millisecond period, or half a CPU. `50` caps its process count.
 
-`docker stats` reads the same resource settings. It shows a 64 MiB limit for `course-limited`; `course-web` has no memory limit, so Docker displays the host's available memory. Module 0.6 shows what happens when a container reaches its memory limit.
+`docker stats` reports the same 64 MiB memory limit. `course-web` has no configured memory limit, so its displayed limit is the Docker host's memory. The `--cpus` setting limits CPU time; it does not hide CPUs from the container. Module 0.6 looks at what happens when a container reaches its memory ceiling.
 
-### 5. The writable layer and the image's layers
+### 5. See which files belong to the container
+
+Write a file into nginx, inspect the container's changes, look at the image layers, then replace the container and request the file again.
 
 ```bash
 docker exec course-web sh -c 'echo "hello from a container" > /usr/share/nginx/html/hello.txt'
@@ -271,21 +255,31 @@ docker exec course-web sh -c 'echo "hello from a container" > /usr/share/nginx/h
 docker diff course-web | grep -E 'html|nginx.pid'
 ```
 
-Expected output:
-
-```text
-A /run/nginx.pid
-C /usr/share/nginx/html
-A /usr/share/nginx/html/hello.txt
-```
-
 ```bash
 docker image history nginx:1.28.0-alpine --format '{{.Size}}\t{{.CreatedBy}}' | cut -c1-70 | grep -v '^0B'
 ```
 
-Expected output:
+```bash
+docker rm -f course-web
+```
+
+```bash
+docker run -d --name course-web -p 8880:80 nginx:1.28.0-alpine
+```
+
+```bash
+curl -s --retry 5 --retry-all-errors --retry-delay 1 -o /dev/null -w '%{http_code}\n' http://host.docker.internal:8880/hello.txt
+```
+
+Example output:
 
 ```text
+docker diff:
+A /run/nginx.pid
+C /usr/share/nginx/html
+A /usr/share/nginx/html/hello.txt
+
+docker image history:
 40.5MB	RUN /bin/sh -c set -x     && apkArch="$(cat …
 8.19kB	COPY 30-tune-worker-processes.sh /docker-ent…
 4.1kB	COPY 20-envsubst-on-templates.sh /docker-ent…
@@ -294,134 +288,96 @@ Expected output:
 4.1kB	COPY docker-entrypoint.sh / # buildkit
 5.25MB	RUN /bin/sh -c set -x     && addgroup -g 101…
 9.81MB	ADD alpine-minirootfs-3.21.5-aarch64.tar.gz …
-```
 
-```bash
-docker rm -f course-web
-```
-
-Expected output:
-
-```text
+docker rm:
 course-web
-```
 
-```bash
-docker run -d --name course-web -p 8880:80 nginx:1.28.0-alpine
-```
-
-Expected output:
-
-```text
+docker run:
 138ae60e28332ac9abea38e10371584dffa284250e5816786c250a734cac2041
-```
 
-```bash
-curl -s --retry 5 --retry-all-errors --retry-delay 1 -o /dev/null -w '%{http_code}\n' http://host.docker.internal:8880/hello.txt
-```
-
-Expected output:
-
-```text
+curl:
 404
 ```
 
-**What you should see.**
+**What this shows.** `docker diff` marks added files with `A` and changed directories with `C`. These changes, including nginx's PID file, live in the container's writable layer. On macOS, OrbStack may add `orbstack-root.crt` files too; the `grep` filters them out.
 
-1. `docker diff` marks added files with `A` and changed directories with `C`. These changes, including nginx's PID file, live in the container's writable layer. On macOS, OrbStack may also add `orbstack-root.crt` files; the `grep` keeps them out of this output.
-2. `docker image history` lists image layers from newest to oldest. Here it shows small nginx startup scripts, the larger nginx installation, and the Alpine base layer.
-3. Removing and recreating `course-web` gives it a new writable layer. The image never contained `hello.txt`, so the new container returns `404` for that path.
+`docker image history` lists the image's layers from newest to oldest. The new container returns `404` for `hello.txt`: the file was in the old container's writable layer, not in the image. Removing that container removed the only copy.
 
 ### 6. Stopping: signals and PID 1
 
-`docker stop` first sends SIGTERM to the container's main process. It waits 10 seconds, then sends SIGKILL if the process is still running. PID 1 in a Linux PID namespace has special signal handling: if the process has no handler for a signal, the kernel ignores that signal.
+When you run `docker stop`, Docker sends SIGTERM to the container's main process and waits 10 seconds. If the process is still running, Docker sends SIGKILL. Linux treats PID 1 in a PID namespace specially: signals that have no handler are ignored instead of using their usual default action. This can make a container take the full 10 seconds to stop.
+
+The first container runs `sleep` as PID 1. The second uses Docker's small `--init` process as PID 1, with `sleep` as its child. Compare how long each takes to stop.
 
 ```bash
 docker run -d --name course-sleeper alpine:3.22.2 sleep 300
-```
-
-Expected output:
-
-```text
-4797b346298d75967c8b4805143091827da0fd22508e20e2e5257fb1f05cb22c
 ```
 
 ```bash
 time docker stop course-sleeper
 ```
 
-Expected output:
-
-```text
-course-sleeper
-
-real	0m10.154s
-user	0m0.009s
-sys	0m0.003s
-```
-
 ```bash
 docker inspect -f '{{.State.ExitCode}}' course-sleeper
-```
-
-Expected output:
-
-```text
-137
 ```
 
 ```bash
 docker run -d --init --name course-sleeper2 alpine:3.22.2 sleep 300
 ```
 
-Expected output:
-
-```text
-b8eb0d656215de280882039a9935b83c59f74ec28909c16d6326f201fa6350c5
-```
-
 ```bash
 docker exec course-sleeper2 ps
-```
-
-Expected output:
-
-```text
-PID   USER     TIME  COMMAND
-    1 root      0:00 /sbin/docker-init -- sleep 300
-    6 root      0:00 sleep 300
-    7 root      0:00 ps
 ```
 
 ```bash
 time docker stop course-sleeper2
 ```
 
-Expected output:
+```bash
+docker inspect -f '{{.State.ExitCode}}' course-sleeper2
+```
+
+Example output:
 
 ```text
+First container ID:
+4797b346298d75967c8b4805143091827da0fd22508e20e2e5257fb1f05cb22c
+
+Stop without --init:
+course-sleeper
+
+real	0m10.154s
+user	0m0.009s
+sys	0m0.003s
+
+Exit code:
+137
+
+Container started with --init:
+b8eb0d656215de280882039a9935b83c59f74ec28909c16d6326f201fa6350c5
+
+Process list:
+PID   USER     TIME  COMMAND
+    1 root      0:00 /sbin/docker-init -- sleep 300
+    6 root      0:00 sleep 300
+    7 root      0:00 ps
+
+Stop with --init:
 course-sleeper2
 
 real	0m0.159s
 user	0m0.006s
 sys	0m0.002s
-```
 
-```bash
-docker inspect -f '{{.State.ExitCode}}' course-sleeper2
-```
-
-Expected output:
-
-```text
+Exit code:
 143
 ```
 
-**What you should see.** In the first container, `sleep` runs as PID 1 and has no SIGTERM handler. The kernel ignores the signal, so Docker waits 10 seconds and then sends SIGKILL. In the test run, the stop took about 10.15 seconds and the exit code was `137` (128 plus signal 9, SIGKILL).
+**What this shows.** Without `--init`, `sleep` is PID 1 and has no SIGTERM handler. The kernel ignores SIGTERM, so Docker waits, sends SIGKILL, and reports exit code `137` (128 plus signal 9). In this run, stopping took about 10 seconds.
 
-With `--init`, Docker starts `docker-init` as PID 1 and runs `sleep` as its child. The init process handles the stop signal, so Docker stops the container without waiting for the timeout. In the test run, that took 0.16 seconds and returned exit code `143` (128 plus signal 15, SIGTERM). Long stop delays add up during a rollout, so containers should use an init process or an application that handles SIGTERM, like the app in module 0.2.
+With `--init`, `docker-init` is PID 1 and `sleep` is its child. The init process forwards the stop signal, so `sleep` exits on SIGTERM. The exit code is `143` (128 plus signal 15), and this run stopped in about 0.16 seconds. An init process or an application that handles SIGTERM avoids the full timeout during a rollout.
 
-### 7. Read anything about a container with inspect
+### 7. Inspect a container's configuration
 
 `docker inspect` returns the container's full record as JSON. The `-f` flag selects fields with a Go template, so you can print only the details you need.
 
@@ -429,19 +385,17 @@ With `--init`, Docker starts `docker-init` as PID 1 and runs `sleep` as its chil
 docker inspect -f 'state={{.State.Status}} restarts={{.RestartCount}} ip={{.NetworkSettings.IPAddress}} memory={{.HostConfig.Memory}} cmd={{json .Config.Cmd}}' course-limited
 ```
 
-Expected output:
-
-```text
-state=running restarts=0 ip=192.168.215.3 memory=67108864 cmd=["sleep","600"]
-```
-
 ```bash
 docker inspect course-web | jq '.[0].NetworkSettings.Ports'
 ```
 
-Expected output:
+Example output:
 
-```json
+```text
+Container details:
+state=running restarts=0 ip=192.168.215.3 memory=67108864 cmd=["sleep","600"]
+
+Published ports:
 {
   "80/tcp": [
     {
@@ -456,9 +410,7 @@ Expected output:
 }
 ```
 
-**What you should see.** The first command shows the container's state, restart count, IP address, memory limit, and start command. The IP depends on the Docker host; this test run used `192.168.215.x` with OrbStack. A Linux Docker host often uses `172.17.0.x`.
-
-The `jq` command shows the port mapping Docker stores for `course-web`. It is bound to all IPv4 and IPv6 addresses on the Docker host. Use `docker inspect` to check a container's actual configuration.
+**What this shows.** `docker inspect` reveals the configuration Docker is using, including the container's command, memory limit, and address. The address depends on the Docker host; this run used `192.168.215.x` with OrbStack. `jq` shows that Docker published port 80 on port 8880 for all IPv4 and IPv6 addresses on the host. Use `docker inspect` when you need to check a container's actual configuration rather than rely on what you intended to configure.
 
 ## Tasks
 
