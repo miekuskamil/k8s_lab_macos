@@ -14,8 +14,13 @@ Time: about 40 minutes. Adds two small containers, under 20 MiB together.
 
 **Start clean.** Each module of this track starts with one command that removes whatever an earlier module or an earlier attempt left behind:
 
-```console
-$ ./lab.sh reset docker
+```bash
+./lab.sh reset docker
+```
+
+Expected output:
+
+```text
 Removing the Docker track's containers, networks, volumes and images
 Done. No course containers, networks or volumes are left.
 ```
@@ -78,16 +83,37 @@ Container isolation continues to improve without changing the basic process mode
 
 ### 1. Run a container and compare it with the toolbox
 
-```console
-$ docker run --rm alpine:3.22.2 sh -c 'head -1 /etc/os-release; uname -r; hostname; ps'
+```bash
+docker run --rm alpine:3.22.2 sh -c 'head -1 /etc/os-release; uname -r; hostname; ps'
+```
+
+Expected output:
+
+```text
 NAME="Alpine Linux"
 7.2.12-orbstack-00394-gbecdd6130068
 cc8bb52b146d
 PID   USER     TIME  COMMAND
     1 root      0:00 ps
+```
 
-$ head -1 /etc/os-release; uname -r
+```bash
+head -1 /etc/os-release
+```
+
+Expected output:
+
+```text
 PRETTY_NAME="Debian GNU/Linux 13 (trixie)"
+```
+
+```bash
+uname -r
+```
+
+Expected output:
+
+```text
 7.2.12-orbstack-00394-gbecdd6130068
 ```
 
@@ -97,18 +123,44 @@ The container gets a random hostname, and its own PID namespace. That is why `ps
 
 ### 2. A container that keeps running
 
-```console
-$ docker run -d --name course-web -p 8880:80 nginx:1.28.0-alpine
-ec37e0be88620b4747ccff96e5d199af3a1b0adcb55751fe0625d09dc52d0090
+```bash
+docker run -d --name course-web -p 8880:80 nginx:1.28.0-alpine
+```
 
-$ docker ps --filter name=course- --format 'table {{.Names}}\t{{.Image}}\t{{.Status}}\t{{.Ports}}'
+Expected output:
+
+```text
+ec37e0be88620b4747ccff96e5d199af3a1b0adcb55751fe0625d09dc52d0090
+```
+
+```bash
+docker ps --filter name=course- --format 'table {{.Names}}\t{{.Image}}\t{{.Status}}\t{{.Ports}}'
+```
+
+Expected output:
+
+```text
 NAMES        IMAGE                 STATUS                  PORTS
 course-web   nginx:1.28.0-alpine   Up Less than a second   0.0.0.0:8880->80/tcp, :::8880->80/tcp
+```
 
-$ curl -s --retry 5 --retry-all-errors --retry-delay 1 http://host.docker.internal:8880/ | grep -o '<title>.*</title>'
+```bash
+curl -s --retry 5 --retry-all-errors --retry-delay 1 http://host.docker.internal:8880/ | grep -o '<title>.*</title>'
+```
+
+Expected output:
+
+```text
 <title>Welcome to nginx!</title>
+```
 
-$ docker logs course-web 2>&1 | tail -2
+```bash
+docker logs course-web 2>&1 | tail -2
+```
+
+Expected output:
+
+```text
 2026/11/21 15:30:22 [notice] 1#1: start worker process 43
 192.168.215.1 - - [21/Nov/2026:15:30:22 +0000] "GET / HTTP/1.1" 200 615 "-" "curl/8.14.1" "-"
 ```
@@ -121,15 +173,33 @@ The page title confirms nginx answered. Its access log records the same request 
 
 The next command uses a temporary container to inspect processes on the Docker host. `--pid=host` gives it the host's process view, and `--privileged` grants the extra access needed to inspect those processes. Use these flags only for this inspection exercise. The command reaches the Docker host on both Mac and Linux.
 
-```console
-$ PID=$(docker inspect -f '{{.State.Pid}}' course-web); echo $PID
-4080567
+First save nginx's host PID in `$PID`, then print it. Run both commands in the same toolbox shell because the next command uses that variable.
 
-$ docker run --rm --privileged --pid=host alpine:3.22.2 sh -c "
+```bash
+PID=$(docker inspect -f '{{.State.Pid}}' course-web)
+```
+
+```bash
+echo $PID
+```
+
+Expected output:
+
+```text
+4080567
+```
+
+```bash
+docker run --rm --privileged --pid=host alpine:3.22.2 sh -c "
     ps -o pid,user,args | grep -E '^ *$PID '
     echo 'namespaces of nginx, then of the host (process 1):'
     ls -l /proc/$PID/ns | awk '/ (net|pid|mnt|uts|user) /{print \$9, \$11}'
     ls -l /proc/1/ns | awk '/ (net|pid|mnt|uts|user) /{print \$9, \$11}'"
+```
+
+Expected output:
+
+```text
 4080567 root     nginx: master process nginx -g daemon off;
 namespaces of nginx, then of the host (process 1):
 mnt mnt:[4026533320]
@@ -153,16 +223,35 @@ uts uts:[4026532289]
 
 ### 4. Put a container in a cgroup with limits
 
-```console
-$ docker run -d --name course-limited --memory 64m --cpus 0.5 --pids-limit 50 alpine:3.22.2 sleep 600
-a50e39865371b5ffbd406d2a76c4371472e6f2fd366cce1a0c52335ee9210af2
+```bash
+docker run -d --name course-limited --memory 64m --cpus 0.5 --pids-limit 50 alpine:3.22.2 sleep 600
+```
 
-$ docker exec course-limited sh -c 'cat /sys/fs/cgroup/memory.max /sys/fs/cgroup/cpu.max /sys/fs/cgroup/pids.max'
+Expected output:
+
+```text
+a50e39865371b5ffbd406d2a76c4371472e6f2fd366cce1a0c52335ee9210af2
+```
+
+```bash
+docker exec course-limited sh -c 'cat /sys/fs/cgroup/memory.max /sys/fs/cgroup/cpu.max /sys/fs/cgroup/pids.max'
+```
+
+Expected output:
+
+```text
 67108864
 50000 100000
 50
+```
 
-$ docker stats --no-stream --format 'table {{.Name}}\t{{.CPUPerc}}\t{{.MemUsage}}\t{{.PIDs}}' course-limited course-web
+```bash
+docker stats --no-stream --format 'table {{.Name}}\t{{.CPUPerc}}\t{{.MemUsage}}\t{{.PIDs}}' course-limited course-web
+```
+
+Expected output:
+
+```text
 NAME             CPU %     MEM USAGE / LIMIT     PIDS
 course-limited   0.00%     1.152MiB / 64MiB      1
 course-web       0.00%     9.543MiB / 11.73GiB   16
@@ -174,15 +263,29 @@ course-web       0.00%     9.543MiB / 11.73GiB   16
 
 ### 5. The writable layer and the image's layers
 
-```console
-$ docker exec course-web sh -c 'echo "hello from a container" > /usr/share/nginx/html/hello.txt'
+```bash
+docker exec course-web sh -c 'echo "hello from a container" > /usr/share/nginx/html/hello.txt'
+```
 
-$ docker diff course-web | grep -E 'html|nginx.pid'
+```bash
+docker diff course-web | grep -E 'html|nginx.pid'
+```
+
+Expected output:
+
+```text
 A /run/nginx.pid
 C /usr/share/nginx/html
 A /usr/share/nginx/html/hello.txt
+```
 
-$ docker image history nginx:1.28.0-alpine --format '{{.Size}}\t{{.CreatedBy}}' | cut -c1-70 | grep -v '^0B'
+```bash
+docker image history nginx:1.28.0-alpine --format '{{.Size}}\t{{.CreatedBy}}' | cut -c1-70 | grep -v '^0B'
+```
+
+Expected output:
+
+```text
 40.5MB	RUN /bin/sh -c set -x     && apkArch="$(cat …
 8.19kB	COPY 30-tune-worker-processes.sh /docker-ent…
 4.1kB	COPY 20-envsubst-on-templates.sh /docker-ent…
@@ -191,12 +294,35 @@ $ docker image history nginx:1.28.0-alpine --format '{{.Size}}\t{{.CreatedBy}}' 
 4.1kB	COPY docker-entrypoint.sh / # buildkit
 5.25MB	RUN /bin/sh -c set -x     && addgroup -g 101…
 9.81MB	ADD alpine-minirootfs-3.21.5-aarch64.tar.gz …
+```
 
-$ docker rm -f course-web && docker run -d --name course-web -p 8880:80 nginx:1.28.0-alpine
+```bash
+docker rm -f course-web
+```
+
+Expected output:
+
+```text
 course-web
-138ae60e28332ac9abea38e10371584dffa284250e5816786c250a734cac2041
+```
 
-$ curl -s --retry 5 --retry-all-errors --retry-delay 1 -o /dev/null -w '%{http_code}\n' http://host.docker.internal:8880/hello.txt
+```bash
+docker run -d --name course-web -p 8880:80 nginx:1.28.0-alpine
+```
+
+Expected output:
+
+```text
+138ae60e28332ac9abea38e10371584dffa284250e5816786c250a734cac2041
+```
+
+```bash
+curl -s --retry 5 --retry-all-errors --retry-delay 1 -o /dev/null -w '%{http_code}\n' http://host.docker.internal:8880/hello.txt
+```
+
+Expected output:
+
+```text
 404
 ```
 
@@ -210,37 +336,84 @@ $ curl -s --retry 5 --retry-all-errors --retry-delay 1 -o /dev/null -w '%{http_c
 
 `docker stop` first sends SIGTERM to the container's main process. It waits 10 seconds, then sends SIGKILL if the process is still running. PID 1 in a Linux PID namespace has special signal handling: if the process has no handler for a signal, the kernel ignores that signal.
 
-```console
-$ docker run -d --name course-sleeper alpine:3.22.2 sleep 300
-4797b346298d75967c8b4805143091827da0fd22508e20e2e5257fb1f05cb22c
+```bash
+docker run -d --name course-sleeper alpine:3.22.2 sleep 300
+```
 
-$ time docker stop course-sleeper
+Expected output:
+
+```text
+4797b346298d75967c8b4805143091827da0fd22508e20e2e5257fb1f05cb22c
+```
+
+```bash
+time docker stop course-sleeper
+```
+
+Expected output:
+
+```text
 course-sleeper
 
 real	0m10.154s
 user	0m0.009s
 sys	0m0.003s
+```
 
-$ docker inspect -f '{{.State.ExitCode}}' course-sleeper
+```bash
+docker inspect -f '{{.State.ExitCode}}' course-sleeper
+```
+
+Expected output:
+
+```text
 137
+```
 
-$ docker run -d --init --name course-sleeper2 alpine:3.22.2 sleep 300
+```bash
+docker run -d --init --name course-sleeper2 alpine:3.22.2 sleep 300
+```
+
+Expected output:
+
+```text
 b8eb0d656215de280882039a9935b83c59f74ec28909c16d6326f201fa6350c5
+```
 
-$ docker exec course-sleeper2 ps
+```bash
+docker exec course-sleeper2 ps
+```
+
+Expected output:
+
+```text
 PID   USER     TIME  COMMAND
     1 root      0:00 /sbin/docker-init -- sleep 300
     6 root      0:00 sleep 300
     7 root      0:00 ps
+```
 
-$ time docker stop course-sleeper2
+```bash
+time docker stop course-sleeper2
+```
+
+Expected output:
+
+```text
 course-sleeper2
 
 real	0m0.159s
 user	0m0.006s
 sys	0m0.002s
+```
 
-$ docker inspect -f '{{.State.ExitCode}}' course-sleeper2
+```bash
+docker inspect -f '{{.State.ExitCode}}' course-sleeper2
+```
+
+Expected output:
+
+```text
 143
 ```
 
@@ -252,11 +425,23 @@ With `--init`, Docker starts `docker-init` as PID 1 and runs `sleep` as its chil
 
 `docker inspect` returns the container's full record as JSON. The `-f` flag selects fields with a Go template, so you can print only the details you need.
 
-```console
-$ docker inspect -f 'state={{.State.Status}} restarts={{.RestartCount}} ip={{.NetworkSettings.IPAddress}} memory={{.HostConfig.Memory}} cmd={{json .Config.Cmd}}' course-limited
-state=running restarts=0 ip=192.168.215.3 memory=67108864 cmd=["sleep","600"]
+```bash
+docker inspect -f 'state={{.State.Status}} restarts={{.RestartCount}} ip={{.NetworkSettings.IPAddress}} memory={{.HostConfig.Memory}} cmd={{json .Config.Cmd}}' course-limited
+```
 
-$ docker inspect course-web | jq '.[0].NetworkSettings.Ports'
+Expected output:
+
+```text
+state=running restarts=0 ip=192.168.215.3 memory=67108864 cmd=["sleep","600"]
+```
+
+```bash
+docker inspect course-web | jq '.[0].NetworkSettings.Ports'
+```
+
+Expected output:
+
+```json
 {
   "80/tcp": [
     {
@@ -282,8 +467,13 @@ Each task gives you a goal to solve in the toolbox. Run `./lab.sh task setup` to
 ### Task 0.1.1: a web server with a limit, a restart policy and a label
 
 <!-- norun -->
-```console
-$ ./lab.sh task setup 0.1.1
+```bash
+./lab.sh task setup 0.1.1
+```
+
+Expected output:
+
+```text
 == setup task 0.1.1
 No container course-task-web exists. Port 8890 is free for it.
 ```
@@ -296,18 +486,37 @@ No container course-task-web exists. Port 8890 is free for it.
 Set the port, memory limit, restart policy, and label with flags on `docker run`: `-p`, `--memory`, `--restart unless-stopped`, and `--label`.
 
 <!-- norun -->
-```console
-$ docker run -d --name course-task-web -p 8890:80 --memory 128m --restart unless-stopped --label team=web nginx:1.28.0-alpine
+```bash
+docker run -d --name course-task-web -p 8890:80 --memory 128m --restart unless-stopped --label team=web nginx:1.28.0-alpine
+```
+
+Expected output:
+
+```text
 a337c81bfe50035cc010c9259e7b4a2fb289e44385fb03798cbfbcf3da0a8f03
-$ docker inspect -f '{{.HostConfig.Memory}} {{.HostConfig.RestartPolicy.Name}} {{.Config.Labels.team}}' course-task-web
+```
+
+<!-- norun -->
+```bash
+docker inspect -f '{{.HostConfig.Memory}} {{.HostConfig.RestartPolicy.Name}} {{.Config.Labels.team}}' course-task-web
+```
+
+Expected output:
+
+```text
 134217728 unless-stopped web
 ```
 
 </details>
 
 <!-- norun -->
-```console
-$ ./lab.sh task check 0.1.1
+```bash
+./lab.sh task check 0.1.1
+```
+
+Expected output:
+
+```text
 == check task 0.1.1
   PASS  course-task-web runs nginx:1.28.0-alpine
   PASS  port 8890 of the Docker host answers 200
@@ -320,8 +529,13 @@ $ ./lab.sh task check 0.1.1
 ### Task 0.1.2: rescue a file from a running container
 
 <!-- norun -->
-```console
-$ ./lab.sh task setup 0.1.2
+```bash
+./lab.sh task setup 0.1.2
+```
+
+Expected output:
+
+```text
 == setup task 0.1.2
 Container course-task-mystery wrote one file somewhere after it started.
 Copy that file to platform-engineering/0-docker/work/task-0.1.2/result.txt.
@@ -335,13 +549,31 @@ Copy that file to platform-engineering/0-docker/work/task-0.1.2/result.txt.
 `docker diff` lists changes in the container's writable layer. Look for an added file, marked `A`. Use `docker cp` to copy it out while the container is still running.
 
 <!-- norun -->
-```console
-$ docker diff course-task-mystery | grep '^A /var'
+```bash
+docker diff course-task-mystery | grep '^A /var'
+```
+
+Expected output:
+
+```text
 A /var/lib/report
 A /var/lib/report/1795275312
 A /var/lib/report/1795275312/result.txt
-$ docker cp course-task-mystery:/var/lib/report/1795275312/result.txt platform-engineering/0-docker/work/task-0.1.2/result.txt
-$ cat platform-engineering/0-docker/work/task-0.1.2/result.txt
+```
+
+<!-- norun -->
+```bash
+docker cp course-task-mystery:/var/lib/report/1795275312/result.txt platform-engineering/0-docker/work/task-0.1.2/result.txt
+```
+
+<!-- norun -->
+```bash
+cat platform-engineering/0-docker/work/task-0.1.2/result.txt
+```
+
+Expected output:
+
+```text
 6c1lxtmtcebdenmr
 ```
 
@@ -352,8 +584,13 @@ The generated folder name and file content are different each time you run setup
 ### Task 0.1.3: make a container stop quickly
 
 <!-- norun -->
-```console
-$ ./lab.sh task setup 0.1.3
+```bash
+./lab.sh task setup 0.1.3
+```
+
+Expected output:
+
+```text
 == setup task 0.1.3
 course-task-slow runs: sh -c 'while true; do sleep 1; done'. docker stop takes 10 seconds.
 ```
@@ -366,12 +603,35 @@ course-task-slow runs: sh -c 'while true; do sleep 1; done'. docker stop takes 1
 Here, `sh` is PID 1 and has no SIGTERM handler, so the kernel ignores the signal, just as it did for `sleep` in step 6. With `--init`, Docker starts `docker-init` as PID 1. It forwards SIGTERM to `sh`, which then exits.
 
 <!-- norun -->
-```console
-$ docker rm -f course-task-slow
+```bash
+docker rm -f course-task-slow
+```
+
+Expected output:
+
+```text
 course-task-slow
-$ docker run -d --init --name course-task-slow alpine:3.22.2 sh -c 'while true; do sleep 1; done'
+```
+
+<!-- norun -->
+```bash
+docker run -d --init --name course-task-slow alpine:3.22.2 sh -c 'while true; do sleep 1; done'
+```
+
+Expected output:
+
+```text
 079ea63b79aa86a9f08214cc2c627670643417816bdf3871272a68a7df327fb0
-$ docker exec course-task-slow ps
+```
+
+<!-- norun -->
+```bash
+docker exec course-task-slow ps
+```
+
+Expected output:
+
+```text
 PID   USER     TIME  COMMAND
     1 root      0:00 /sbin/docker-init -- sh -c while true; do sleep 1; done
     6 root      0:00 sh -c while true; do sleep 1; done
@@ -382,8 +642,13 @@ PID   USER     TIME  COMMAND
 </details>
 
 <!-- norun -->
-```console
-$ ./lab.sh task check 0.1.3
+```bash
+./lab.sh task check 0.1.3
+```
+
+Expected output:
+
+```text
 == check task 0.1.3
   PASS  course-task-slow runs
   PASS  it runs the same command as before
@@ -411,8 +676,13 @@ $ ./lab.sh task check 0.1.3
 
 ## Clean up
 
-```console
-$ ./lab.sh reset docker
+```bash
+./lab.sh reset docker
+```
+
+Expected output:
+
+```text
 Removing the Docker track's containers, networks, volumes and images
 Done. No course containers, networks or volumes are left.
 ```
