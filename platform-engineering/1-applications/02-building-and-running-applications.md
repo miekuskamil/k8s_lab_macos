@@ -111,7 +111,7 @@ Task 10 builds all three kinds of container into one pod: an init container that
 
 ## Concept: volumes that die with the pod, and volumes that outlive it
 
-A container's own file system lives only as long as the container, so a restart after a crash wipes every file the app wrote. A volume solves that, and the pod spec declares it in two places: `spec.volumes` names the volume and its source, and each container's `volumeMounts` says where in its file system the volume appears.
+Files written only to a container's writable layer are not durable, so they are a poor place for data the app must keep. A volume has its own lifetime: an `emptyDir` survives a container restart but is removed with its pod, while persistent storage can outlive the pod. In the pod spec, `spec.volumes` declares the volume and its source, and each container's `volumeMounts` sets where it appears in the container's file system.
 
 An **emptyDir** volume starts empty when the pod lands on a node and lives exactly as long as the pod, which makes it the right choice for scratch space and for files that containers of one pod share. With `medium: Memory`, it lives in RAM, and `sizeLimit` caps it. The kubelet deletes an emptyDir together with its pod, so data that must outlive the pod needs a different kind of volume.
 

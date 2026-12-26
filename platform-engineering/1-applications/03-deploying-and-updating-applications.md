@@ -30,7 +30,7 @@ Two numbers set the size of each step, and both count against the desired replic
 2. `maxUnavailable` says how many of the 3 may be missing, so `maxUnavailable: 0` keeps three ready pods at all times.
 3. With `1` and `0`, the update starts one new pod, waits until it is ready, stops one old pod, and repeats until the old ReplicaSet reaches zero.
 
-The default of 25% for both rounds to one surge pod and zero unavailable pods for three replicas. The old ReplicaSet stays behind with zero pods, and that empty ReplicaSet is the record of the old version. `kubectl rollout undo` scales it up again, which is why a rollback finishes in seconds: the template is still there, and so are the images on the node. `revisionHistoryLimit`, 10 by default, sets how many old ReplicaSets the Deployment keeps.
+The default of 25% for both rounds to one surge pod and zero unavailable pods for three replicas. The old ReplicaSet stays with zero pods and keeps the old pod template. `kubectl rollout undo` tells the Deployment to use that template again, then Kubernetes creates pods from it. The rollback can be quick when the image is already on the node; otherwise, the node must pull it first. `revisionHistoryLimit`, 10 by default, sets how many old ReplicaSets the Deployment keeps.
 
 Each ReplicaSet carries a revision number in an annotation, and `kubectl rollout history` lists them. A rollback doesn't add a copy of the old template: it moves the old ReplicaSet to the top with a new number. In task 1, an undo to revision 2 made it revision 4, and revision 2 vanished from the list, which surprises people who expect the numbers to stay put.
 
