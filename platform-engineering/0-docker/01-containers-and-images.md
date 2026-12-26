@@ -4,7 +4,7 @@
 
 **Before this module:** the [quick start](../../README.md#quick-start) up to `./lab.sh shell`, which opens the toolbox. This track needs Docker and nothing else: no cluster, no Istio.
 
-**You need:** the toolbox shell. Every command below runs there, from the repo folder, with the `docker` command the toolbox brings. Docker downloads `alpine:3.22.2` (about 4 MB) and `nginx:1.28.0-alpine` (about 21 MB) the first time.
+**You need:** Open the toolbox from the repository folder. It includes the `docker` command and connects it to your lab's Docker host, so run all commands in this module there. The first time, Docker downloads `alpine:3.22.2` (about 4 MB) and `nginx:1.28.0-alpine` (about 21 MB).
 
 Every platform in this course runs applications in containers, from the local k3d lab to cloud clusters. When something goes wrong, the cause often sits at the container level: a process ignores its stop signal, a file disappears after a restart, or a memory limit stops the app.
 
